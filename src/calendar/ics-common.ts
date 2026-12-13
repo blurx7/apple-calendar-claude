@@ -43,6 +43,21 @@ function fileZone(tz: ICAL.Timezone): Zone {
   };
 }
 
+const ZONE_PARTS: Record<string, number> = { BYMONTH: 1, BYDAY: 1, BYMONTHDAY: 7 };
+
+/** ical.js expands zone rules without a limit, so one that changes the clock every second would hang the whole server. */
+function checkZoneRules(zone: ICAL.Component): void {
+  for (const part of zone.getAllSubcomponents()) {
+    for (const prop of part.getAllProperties("rrule")) {
+      const rule = prop.getFirstValue() as unknown as ICAL.Recur;
+      const parts = Object.entries(rule.parts as Record<string, unknown[]>);
+      if (rule.freq !== "YEARLY" || parts.some(([name, values]) => values.length > (ZONE_PARTS[name] ?? 0))) {
+        throw new CalendarError("INVALID", "The event has a time zone that cannot be read");
+      }
+    }
+  }
+}
+
 export function resolveZone(tzid: string | undefined, root: ICAL.Component, fallback: string): Zone {
   if (!tzid) return ianaZone(fallback);
   const candidates = [tzid, tzid.split("/").slice(-2).join("/")];
@@ -50,6 +65,7 @@ export function resolveZone(tzid: string | undefined, root: ICAL.Component, fall
   if (iana) return ianaZone(iana);
   const block = root.getAllSubcomponents("vtimezone").find((c) => c.getFirstPropertyValue("tzid") === tzid);
   if (!block) throw new CalendarError("INVALID", `Unknown time zone in the event: ${tzid}`);
+  checkZoneRules(block);
   return fileZone(new ICAL.Timezone({ component: block, tzid }));
 }
 

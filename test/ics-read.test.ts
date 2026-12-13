@@ -131,3 +131,20 @@ describe("strange and long rules", () => {
     expect(localStarts(readOccurrences(text, { from: "2026-12-20T00:00:00+01:00", to: "2026-12-20T12:00:00+01:00" }, PRAGUE))).toEqual(["2026-12-01"]);
   });
 });
+
+describe("time zones from the event file", () => {
+  const zoned = (rule: string) => ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:x", "BEGIN:VTIMEZONE", "TZID:Custom",
+    "BEGIN:STANDARD", "DTSTART:16010101T030000", `RRULE:${rule};BYMONTH=10`, "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD",
+    "BEGIN:DAYLIGHT", "DTSTART:16010101T020000", `RRULE:${rule};BYMONTH=3`, "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "END:DAYLIGHT", "END:VTIMEZONE",
+    "BEGIN:VEVENT", "UID:z", "SUMMARY:Z", "DTSTART;TZID=Custom:20260710T100000", "DURATION:PT1H", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  test("with ordinary yearly rules are used", () => {
+    for (const rule of ["FREQ=YEARLY;BYDAY=-1SU", "FREQ=YEARLY;BYDAY=SU;BYMONTHDAY=25,26,27,28,29,30,31"]) {
+      expect(readEvent(zoned(rule), undefined, "Europe/Prague").start).toMatchObject({ kind: "datetime", local: "2026-07-10T10:00" });
+    }
+  });
+  test("with rules that would never finish are refused", () => {
+    for (const rule of ["FREQ=SECONDLY", "FREQ=DAILY", "FREQ=YEARLY;BYHOUR=1,2,3;BYMINUTE=1,2,3"]) {
+      expect(() => readEvent(zoned(rule), undefined, "Europe/Prague")).toThrowError(/time zone that cannot be read/);
+    }
+  });
+});

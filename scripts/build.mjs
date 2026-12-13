@@ -7,6 +7,8 @@ import { zipSync } from "fflate";
 
 const bun = path.resolve("node_modules/bun/bin/bun.exe"); // the npm package uses this name on every system
 const WINDOWS = "server-windows-x64.exe", MAC = "server-darwin-arm64";
+// Otherwise the program would read .env and run code named in bunfig.toml from whatever folder it is started in.
+const ISOLATED = ["dotenv", "bunfig", "tsconfig", "package-json"].map((f) => `--no-compile-autoload-${f}`);
 const work = "dist/bundle", bundle = "dist/server.mcpb", zip = "dist/apple-calendar-plugin.zip";
 rmSync(work, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
@@ -17,7 +19,7 @@ const { metafile } = await build({
 });
 // No build for Intel Macs: Bun leaves it with a signature that macOS would reject.
 for (const [target, file] of [["bun-windows-x64", WINDOWS], ["bun-darwin-arm64", MAC]]) {
-  execFileSync(bun, ["build", "--compile", `--target=${target}`, "dist/server.js", "--outfile", `${work}/${file}`], { stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(bun, ["build", "--compile", ...ISOLATED, `--target=${target}`, "dist/server.js", "--outfile", `${work}/${file}`], { stdio: ["ignore", "ignore", "inherit"] });
 }
 cpSync("mcpb/manifest.json", `${work}/manifest.json`);
 cpSync("plugin/.claude-plugin/icon.png", `${work}/icon.png`);
