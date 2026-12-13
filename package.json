@@ -1,0 +1,30 @@
+{
+  "name": "apple-calendar-claude-plugin",
+  "version": "0.2.3",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "fast-xml-parser": "^5.12.1",
+    "ical.js": "^2.2.1",
+    "luxon": "^3.7.2",
+    "timezones-ical-library": "^3.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^26.6.12",
+    "bun": "^1.4.5",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,66 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { strFromU8, unzipSync } from "fflate";
+import { describe, expect, test } from "vitest";
+
+const ZIP = "dist/apple-calendar-plugin.zip";
+const REQUIRED = process.env.REQUIRE_PACKAGE === "1"; // set by the build script
+
+/** macOS refuses programs whose signature does not match their content. Counts pages with a wrong hash. */
+function brokenPages(file: Buffer): number {
+  let at = 32, signature = -1;
+  for (let left = file.readUInt32LE(16); left > 0; left--) {
+    if (file.readUInt32LE(at) === 0x1d) signature = file.readUInt32LE(at + 8);
+    at += file.readUInt32LE(at + 4);
+  }
+  if (signature < 0) return Infinity;
+  for (let i = 0; i < file.readUInt32BE(signature + 8); i++) {
+    const dir = signature + file.readUInt32BE(signature + 16 + i * 8);
+    if (file.readUInt32BE(dir) !== 0xfade0c02) continue;
+    const hashes = dir + file.readUInt32BE(dir + 16), count = file.readUInt32BE(dir + 28), limit = file.readUInt32BE(dir + 32);
+    const size = file[dir + 36]!, page = 2 ** file[dir + 39]!;
+    let broken = 0;
+    for (let p = 0; p < count; p++) {
+      const actual = createHash("sha256").update(file.subarray(p * page, Math.min((p + 1) * page, limit))).digest().subarray(0, size);
+      if (!actual.equals(file.subarray(hashes + p * size, hashes + (p + 1) * size))) broken++;
+    }
+    return broken;
+  }
+  return Infinity;
+}
+
+describe.skipIf(!REQUIRED && !existsSync(ZIP))("plugin package", () => {
+  const files = () => unzipSync(readFileSync(ZIP));
+
+  test("zip layout is valid", () => {
+    expect(Object.keys(files()).sort()).toEqual([
+      ".claude-plugin/plugin.json", "LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt",
+      "commands/add.md", "commands/today.md", "commands/week.md", "server.mcpb", "skills/apple-calendar/SKILL.md",
+    ]);
+    expect(statSync(ZIP).size).toBeLessThan(200 * 1024 * 1024);
+  });
+
+  test("the server bundle starts without Node on Windows and Apple silicon", () => {
+    const bundle = unzipSync(files()["server.mcpb"]!, { filter: () => true });
+    expect(Object.keys(bundle).sort()).toEqual(["launch.sh", "manifest.json", "server-darwin-arm64", "server-windows-x64.exe"]);
+    const manifest = JSON.parse(strFromU8(bundle["manifest.json"]!));
+    expect(manifest.server.type).toBe("binary");
+    expect(manifest.server.mcp_config.command).toBe("${__dirname}/server-windows-x64.exe");
+    expect(manifest.server.mcp_config.platform_overrides.darwin).toEqual({ command: "/bin/sh", args: ["${__dirname}/launch.sh"] });
+    expect(strFromU8(bundle["launch.sh"]!)).not.toContain("\r");
+    expect(brokenPages(Buffer.from(bundle["server-darwin-arm64"]!))).toBe(0);
+  });
+
+  test("versions agree", () => {
+    const all = files();
+    const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+    expect(JSON.parse(strFromU8(all[".claude-plugin/plugin.json"]!)).version).toBe(version);
+    expect(JSON.parse(strFromU8(unzipSync(all["server.mcpb"]!, { filter: (f) => f.name === "manifest.json" })["manifest.json"]!)).version).toBe(version);
+    expect(readFileSync("src/mcp/tools.ts", "utf8")).toContain(`version: "${version}"`);
+  });
+
+  test("bundled components carry their licenses", () => {
+    const notices = strFromU8(files()["THIRD-PARTY-NOTICES.txt"]!);
+    for (const name of ["ical.js", "luxon", "zod", "timezones-ical-library", "@modelcontextprotocol/sdk", "fast-xml-parser", "Bun"]) expect(notices).toContain(name);
+  });
+});

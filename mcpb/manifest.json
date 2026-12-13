@@ -1,0 +1,19 @@
+{
+  "manifest_version": "0.3",
+  "name": "apple-calendar",
+  "display_name": "Apple Calendar",
+  "version": "0.2.3",
+  "description": "View, create, edit and delete events in iCloud Calendar",
+  "author": { "name": "blur" },
+  "license": "MIT",
+  "server": {
+    "type": "binary",
+    "entry_point": "server-windows-x64.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server-windows-x64.exe",
+      "args": [],
+      "platform_overrides": { "darwin": { "command": "/bin/sh", "args": ["${__dirname}/launch.sh"] } }
+    }
+  },
+  "compatibility": { "platforms": ["win32", "darwin"] }
+}

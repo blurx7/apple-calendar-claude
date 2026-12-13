@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.zip
+*.mcpb
+.superpowers/
+*.log
+spike/bundle/server.js
+spike/bundle-bin/server-*

@@ -1,0 +1,281 @@
+import { describe, expect, test } from "vitest";
+import { readEvent, readOccurrences } from "../src/calendar/ics-read.ts";
+import { createIcs, deleteOccurrence, updateIcs } from "../src/calendar/ics-write.ts";
+import type { EventInput, EventTime } from "../src/calendar/types.ts";
+import { daily5, december, ics, localStarts, PRAGUE } from "./helpers.ts";
+
+const now = new Date("2026-12-13T10:00:00Z");
+const at = (local: string, timezone = PRAGUE): EventTime => ({ kind: "datetime", local, timezone });
+const day = (date: string): EventTime => ({ kind: "date", date });
+const list = (text: string) => readOccurrences(text, december, PRAGUE);
+const single = ["SUMMARY:Dinner", "DTSTART;TZID=Europe/Prague:20261218T190000", "DTEND;TZID=Europe/Prague:20261218T203000"];
+const code = (c: string) => expect.objectContaining({ code: c });
+const slot3 = "2026-12-09T08:00:00Z";
+const exceptions = ics([...daily5, "EXDATE;TZID=Europe/Prague:20261208T090000"], [
+  "SUMMARY:Daily", "RECURRENCE-ID;TZID=Europe/Prague:20261209T090000",
+  "DTSTART;TZID=Europe/Prague:20261209T110000", "DTEND;TZID=Europe/Prague:20261209T120000",
+]);
+
+describe("createIcs", () => {
+  test("round-trips a created event", () => {
+    const input: EventInput = {
+      title: "Ужин; с друзьями, 19:00", start: at("2026-12-18T19:00"), end: at("2026-12-18T21:00"), location: "Кафе", notes: "a\nb",
+      url: "https://example.com/?a=1,2;3", reminderMinutes: [60, 10], recurrence: { frequency: "weekly", interval: 2, byDay: ["FR"], until: "2027-01-31" },
+    };
+    const text = createIcs(input, "uid-1", now);
+    expect(text).toContain("BEGIN:VTIMEZONE");
+    const { recurrence, ...rest } = input;
+    expect(readEvent(text, undefined, PRAGUE)).toMatchObject({ ...rest, uid: "uid-1", recurrence });
+  });
+
+  test("UNTIL keeps an evening event on the last day", () => {
+    const text = createIcs({ title: "x", start: at("2026-12-07T23:00"), end: at("2026-12-07T23:30"), recurrence: { frequency: "daily", until: "2026-12-09" } }, "u", now);
+    expect(localStarts(list(text))).toEqual(["2026-12-07T23:00", "2026-12-08T23:00", "2026-12-09T23:00"]);
+  });
+
+  test("writes exclusive DTEND for all-day", () => {
+    const text = createIcs({ title: "Off", start: day("2026-12-14"), end: day("2026-12-14") }, "u", now);
+    expect(text).toContain("DTSTART;VALUE=DATE:20261214");
+    expect(text).toContain("DTEND;VALUE=DATE:20261215");
+  });
+
+  test("every timezone this computer can report is writable", () => {
+    const failed = [...Intl.supportedValuesOf("timeZone"), "UTC"].filter((tz) => {
+      try { createIcs({ title: "x", start: at("2026-12-18T19:00", tz), end: at("2026-12-18T20:00", tz) }, "u", now); return false; } catch { return true; }
+    });
+    expect(failed).toEqual([]);
+  });
+
+  test("rejects an empty title, a reversed or mixed period, and invalid dates", () => {
+    const make = (start: EventTime, end: EventTime, title = "x") => () => createIcs({ title, start, end }, "u", now);
+    expect(make(at("2026-12-18T19:00"), at("2026-12-18T18:00"))).toThrowError(code("INVALID"));
+    expect(make(day("2026-12-18"), at("2026-12-18T18:00"))).toThrowError(code("INVALID"));
+    expect(make(day("2026-02-30"), day("2026-02-30"))).toThrowError(code("INVALID"));
+    expect(make(at("2026-12-18T19:00", "Mars/Base"), at("2026-12-18T20:00", "Mars/Base"))).toThrowError(code("INVALID"));
+    expect(make(day("2026-12-18"), day("2026-12-18"), " ")).toThrowError(code("INVALID"));
+  });
+});
+
+describe("updateIcs", () => {
+  test("preserves unknown properties and alarms", () => {
+    const text = updateIcs(ics([...single, "X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-TITLE=Cafe:geo:50.1,14.4",
+      "BEGIN:VALARM", "ACTION:AUDIO", "TRIGGER:-PT5M", "X-CUSTOM:1", "END:VALARM"]), { title: "Supper" }, {}, now);
+    expect(text).toMatch(/X-APPLE-STRUCTURED-LOCATION;(VALUE=URI;X-TITLE=Cafe|X-TITLE=Cafe;VALUE=URI):geo:50\.1,14\.4\r\n/);
+    expect(text).toContain("X-CUSTOM:1");
+    expect(text).toContain("SEQUENCE:1");
+    expect(readEvent(text, undefined, PRAGUE).title).toBe("Supper");
+  });
+
+  test("moving start keeps duration", () => {
+    const event = readEvent(updateIcs(ics(single), { start: at("2026-12-18T18:00") }, {}, now), undefined, PRAGUE);
+    expect(event.end).toEqual(at("2026-12-18T19:30"));
+  });
+
+  test("turns a timed event into an all-day one and back", () => {
+    const allDay = updateIcs(ics(single), { start: day("2026-12-18") }, {}, now);
+    expect(readEvent(allDay, undefined, PRAGUE)).toMatchObject({ start: day("2026-12-18"), end: day("2026-12-18") });
+    expect(readEvent(updateIcs(allDay, { start: at("2026-12-18T10:00") }, {}, now), undefined, PRAGUE).end).toEqual(at("2026-12-18T11:00"));
+  });
+
+  test("replaces reminders but keeps Apple's placeholder alarm", () => {
+    const text = updateIcs(ics([...single, "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:NONE", "TRIGGER;VALUE=DATE-TIME:19760401T005545Z", "END:VALARM"]), { reminderMinutes: [30] }, {}, now);
+    expect(readEvent(text, undefined, PRAGUE).reminderMinutes).toEqual([30]);
+    expect(text).toContain("19760401T005545Z");
+  });
+
+  test("edits one occurrence only", () => {
+    const text = updateIcs(ics(daily5), { title: "Special", start: at("2026-12-09T15:00") }, { recurrenceId: slot3, scope: "one" }, now);
+    expect(list(text).map((e) => e.title)).toEqual(["Daily", "Daily", "Special", "Daily", "Daily"]);
+    expect(localStarts(list(text))[2]).toBe("2026-12-09T15:00");
+    const again = updateIcs(text, { title: "Again" }, { recurrenceId: slot3, scope: "one" }, now);
+    expect(list(again)).toHaveLength(5);
+    expect(list(again)[2]).toMatchObject({ title: "Again", start: at("2026-12-09T15:00") });
+  });
+
+  test("moving a series shifts exceptions", () => {
+    const text = updateIcs(exceptions, { start: at("2026-12-10T10:00") }, { recurrenceId: "2026-12-10T08:00:00Z", scope: "series" }, now);
+    expect(localStarts(list(text))).toEqual(["2026-12-07T10:00", "2026-12-09T12:00", "2026-12-10T10:00", "2026-12-11T10:00"]);
+  });
+
+  test("moving a weekly series to another day moves its weekdays and end", () => {
+    const weekly = ics(["SUMMARY:W", "DTSTART;TZID=Europe/Prague:20261207T090000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261216T080000Z"]);
+    const text = updateIcs(weekly, { start: at("2026-12-08T09:00") }, { recurrenceId: "2026-12-07T08:00:00Z", scope: "series" }, now);
+    expect(localStarts(list(text))).toEqual(["2026-12-08T09:00", "2026-12-10T09:00", "2026-12-15T09:00", "2026-12-17T09:00"]);
+  });
+
+  test("moving a 'second Monday' series to another day asks for a new rule", () => {
+    const monthly = ics(["SUMMARY:M", "DTSTART;TZID=Europe/Prague:20261214T090000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY;BYDAY=2MO"]);
+    const target = { recurrenceId: "2026-12-14T08:00:00Z", scope: "series" as const };
+    expect(() => updateIcs(monthly, { start: at("2026-12-15T09:00") }, target, now)).toThrowError(code("INVALID"));
+    const text = updateIcs(monthly, { start: at("2026-12-15T09:00"), recurrence: { frequency: "monthly", byDay: ["3TU"] } }, target, now);
+    expect(localStarts(list(text))).toEqual(["2026-12-15T09:00"]);
+  });
+
+  test("a series rename reaches changed occurrences but keeps their own titles", () => {
+    expect(list(updateIcs(exceptions, { title: "New" }, { scope: "series" }, now)).map((e) => e.title)).toEqual(["New", "New", "New", "New"]);
+    const custom = updateIcs(ics(daily5), { title: "Own" }, { recurrenceId: slot3, scope: "one" }, now);
+    expect(list(updateIcs(custom, { title: "New" }, { scope: "series" }, now)).map((e) => e.title)).toEqual(["New", "New", "Own", "New", "New"]);
+  });
+
+  test("clearing recurrence leaves a single event", () => {
+    const text = updateIcs(exceptions, { recurrence: null }, { scope: "series" }, now);
+    expect(list(text)).toHaveLength(1);
+    expect(list(text)[0]!.isRecurring).toBe(false);
+  });
+
+  test("shortening a series drops changed occurrences that no longer exist", () => {
+    const text = updateIcs(exceptions, { recurrence: { frequency: "daily", count: 2 } }, { scope: "series" }, now);
+    expect(localStarts(list(text))).toEqual(["2026-12-07T09:00"]);
+  });
+
+  test("recurring without scope throws SCOPE_REQUIRED", () => {
+    expect(() => updateIcs(ics(daily5), { title: "x" }, { recurrenceId: slot3 }, now)).toThrowError(code("SCOPE_REQUIRED"));
+  });
+
+  test("null clears location; null title and end before start throw INVALID", () => {
+    expect(readEvent(updateIcs(ics([...single, "LOCATION:Here"]), { location: null }, {}, now), undefined, PRAGUE).location).toBeUndefined();
+    expect(() => updateIcs(ics(single), { title: null }, {}, now)).toThrowError(code("INVALID"));
+    expect(() => updateIcs(ics(single), { end: at("2026-12-18T18:00") }, {}, now)).toThrowError(code("INVALID"));
+  });
+});
+
+describe("deleteOccurrence", () => {
+  test("adds EXDATE and drops the override", () => {
+    const text = deleteOccurrence(exceptions, slot3, now);
+    expect(localStarts(list(text))).toEqual(["2026-12-07T09:00", "2026-12-10T09:00", "2026-12-11T09:00"]);
+    expect(text).not.toContain("RECURRENCE-ID");
+  });
+  test("works for all-day series", () => {
+    const text = deleteOccurrence(ics(["SUMMARY:A", "DTSTART;VALUE=DATE:20261207", "RRULE:FREQ=DAILY;COUNT=3"]), "2026-12-08", now);
+    expect(localStarts(list(text))).toEqual(["2026-12-07", "2026-12-09"]);
+  });
+  test("missing occurrence throws NOT_FOUND", () => {
+    expect(() => deleteOccurrence(ics(daily5), "2026-12-25T08:00:00Z", now)).toThrowError(code("NOT_FOUND"));
+  });
+});
+
+// Found by the final review.
+const year2026 = { from: "2026-01-01T00:00:00Z", to: "2027-01-01T00:00:00Z" };
+const starts = (text: string, tz = PRAGUE) => localStarts(readOccurrences(text, year2026, tz));
+const series = (text: string, recurrenceId: string, patch: Parameters<typeof updateIcs>[1], tz = PRAGUE) =>
+  updateIcs(text, patch, { recurrenceId, scope: "series" }, now, tz);
+
+describe("moving a series keeps its exceptions", () => {
+  const utc = ics(["SUMMARY:U", "DTSTART:20260302T080000Z", "DTEND:20260302T090000Z", "RRULE:FREQ=WEEKLY;COUNT=6", "EXDATE:20260330T080000Z"],
+    ["SUMMARY:U", "RECURRENCE-ID:20260406T080000Z", "DTSTART:20260406T120000Z", "DTEND:20260406T130000Z"]);
+
+  test("stored in UTC", () => {
+    expect(starts(series(utc, "2026-03-02T08:00:00Z", { start: at("2026-03-02T10:00") })))
+      .toEqual(["2026-03-02T10:00", "2026-03-09T10:00", "2026-03-16T10:00", "2026-03-23T10:00", "2026-04-06T15:00"]);
+  });
+  test("stored in UTC, only the end changes", () => {
+    const text = series(utc, "2026-03-02T08:00:00Z", { end: at("2026-03-02T10:30") });
+    expect(starts(text)).toEqual(starts(utc));
+    expect(readOccurrences(text, year2026, PRAGUE).map((e) => e.end.kind === "datetime" && e.end.local.slice(11))).toEqual(["10:30", "10:30", "10:30", "10:30", "15:30"]);
+  });
+  test("to another time zone", () => {
+    const text = ics(["SUMMARY:Z", "DTSTART;TZID=Europe/Prague:20260302T090000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;COUNT=5", "EXDATE;TZID=Europe/Prague:20260316T090000"]);
+    expect(starts(series(text, "2026-03-02T08:00:00Z", { start: at("2026-03-02T09:00", "America/New_York") })))
+      .toEqual(["2026-03-02T09:00", "2026-03-09T09:00", "2026-03-23T09:00", "2026-03-30T09:00"]);
+  });
+  test("across a month end", () => {
+    const text = ics(["SUMMARY:M", "DTSTART;TZID=Europe/Prague:20260128T090000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY;COUNT=5", "EXDATE;TZID=Europe/Prague:20260228T090000"],
+      ["SUMMARY:M", "RECURRENCE-ID;TZID=Europe/Prague:20260428T090000", "DTSTART;TZID=Europe/Prague:20260428T150000", "DURATION:PT1H"]);
+    expect(starts(series(text, "2026-01-28T08:00:00Z", { start: at("2026-02-02T09:00") })))
+      .toEqual(["2026-02-02T09:00", "2026-04-02T09:00", "2026-05-02T15:00", "2026-06-02T09:00"]);
+  });
+  test("keeps the last occurrence of a series with an end date", () => {
+    const text = ics(["SUMMARY:E", "DTSTART:20260928T080000Z", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;UNTIL=20261109T080000Z"]);
+    const moved = starts(series(text, "2026-09-28T08:00:00Z", { start: at("2026-09-28T11:00") }));
+    expect(moved).toHaveLength(7);
+    expect(moved.at(-1)).toBe("2026-11-09T10:00");
+  });
+  test("a series with an end date does not run longer when a month is skipped", () => {
+    const text = ics(["SUMMARY:E", "DTSTART;TZID=Europe/Prague:20260125T090000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY;UNTIL=20260625T070000Z"]);
+    expect(starts(series(text, "2026-01-25T08:00:00Z", { start: at("2026-01-29T09:00") })))
+      .toEqual(["2026-01-29T09:00", "2026-03-29T09:00", "2026-04-29T09:00", "2026-05-29T09:00", "2026-06-29T09:00"]);
+  });
+  test("refuses when an exception has no clear counterpart", () => {
+    const text = ics(["SUMMARY:31", "DTSTART;TZID=Europe/Prague:20260131T090000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY;COUNT=5", "EXDATE;TZID=Europe/Prague:20260531T090000"]);
+    expect(() => series(text, "2026-01-31T08:00:00Z", { start: at("2026-01-30T09:00") })).toThrowError(code("INVALID"));
+  });
+  test("refuses when the chosen occurrence would land on another day", () => {
+    const text = ics(["SUMMARY:M", "DTSTART;TZID=Europe/Prague:20260128T090000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY"]);
+    expect(() => series(text, "2026-02-28T08:00:00Z", { start: at("2026-03-02T09:00") })).toThrowError(code("INVALID"));
+  });
+  test("to all-day when the deleted occurrence is stored in UTC near midnight", () => {
+    const text = ics(["SUMMARY:N", "DTSTART;TZID=Europe/Prague:20261207T003000", "DURATION:PT1H", "RRULE:FREQ=DAILY;COUNT=5", "EXDATE:20261207T233000Z"]);
+    expect(starts(series(text, "2026-12-06T23:30:00Z", { start: day("2026-12-07") }))).toEqual(["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11"]);
+  });
+});
+
+describe("changing a series from an occurrence that was already moved", () => {
+  const moved = ics(["SUMMARY:W", "DTSTART;TZID=Europe/Prague:20261207T090000", "DTEND;TZID=Europe/Prague:20261207T100000", "RRULE:FREQ=WEEKLY;COUNT=3"],
+    ["SUMMARY:W", "RECURRENCE-ID;TZID=Europe/Prague:20261214T090000", "DTSTART;TZID=Europe/Prague:20261215T110000", "DTEND;TZID=Europe/Prague:20261215T120000"]);
+  test("moves everything by the difference the person asked for", () => {
+    expect(starts(series(moved, "2026-12-14T08:00:00Z", { start: at("2026-12-15T12:00") }))).toEqual(["2026-12-07T10:00", "2026-12-15T12:00", "2026-12-21T10:00"]);
+  });
+  test("extends everything by the difference the person asked for", () => {
+    const events = readOccurrences(series(moved, "2026-12-14T08:00:00Z", { end: at("2026-12-15T12:30") }), year2026, PRAGUE);
+    expect(events.map((e) => e.end)).toEqual([at("2026-12-07T10:30"), at("2026-12-15T12:30"), at("2026-12-21T10:30")]);
+  });
+});
+
+test("an end in another time zone stays there when the start moves", () => {
+  const flight = ics(["SUMMARY:Flight", "DTSTART;TZID=Europe/Prague:20261218T100000", "DTEND;TZID=America/New_York:20261218T130000"]);
+  const event = readEvent(updateIcs(flight, { start: at("2026-12-18T11:00") }, {}, now), undefined, PRAGUE);
+  expect(event.end).toEqual(at("2026-12-18T14:00", "America/New_York"));
+});
+
+test("creating keeps a separate end time zone", () => {
+  const text = createIcs({ title: "Flight", start: at("2026-12-18T10:00"), end: at("2026-12-18T13:00", "America/New_York") }, "u", now);
+  expect(readEvent(text, undefined, PRAGUE).end).toEqual(at("2026-12-18T13:00", "America/New_York"));
+});
+
+test("an extra date stored in UTC can be changed without duplicating it", () => {
+  const text = ics([...daily5, "RDATE:20261220T080000Z"]);
+  const events = list(updateIcs(text, { title: "New" }, { recurrenceId: "2026-12-20T08:00:00Z", scope: "one" }, now));
+  expect(events.slice(5).map((e) => [e.title, localStarts([e])[0]])).toEqual([["New", "2026-12-20T09:00"]]);
+});
+
+test("stopping the repeats does not bring back a deleted first occurrence", () => {
+  const text = updateIcs(ics([...daily5, "EXDATE;TZID=Europe/Prague:20261207T090000"]), { recurrence: null }, { scope: "series" }, now);
+  expect(localStarts(list(text))).toEqual(["2026-12-08T09:00"]);
+});
+
+test("text cannot add calendar properties", () => {
+  const input = { title: "a\r\nATTENDEE:mailto:x@x.com", start: day("2026-12-18"), end: day("2026-12-18") };
+  expect(() => createIcs({ ...input, url: "https://x/\r\nATTENDEE:mailto:victim@x.com" }, "u", now)).toThrowError(code("INVALID"));
+  const text = createIcs({ ...input, notes: "one\r\ntwo\rthree\u0000\tfour" }, "u", now);
+  expect(text).not.toMatch(/^ATTENDEE/m);
+  expect(readEvent(text, undefined, PRAGUE).notes).toBe("one\ntwo\nthree\tfour");
+});
+
+describe("travel time", () => {
+  const input = { title: "Lunch", start: at("2026-12-18T12:00"), end: at("2026-12-18T13:00") };
+  test("is written the way iPhone stores it and read back", () => {
+    const text = createIcs({ ...input, travelMinutes: 30 }, "u", now);
+    expect(text).toContain("X-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT30M\r\n");
+    expect(readEvent(text, undefined, PRAGUE).travelMinutes).toBe(30);
+  });
+  test("can be changed, kept and removed", () => {
+    const text = createIcs({ ...input, travelMinutes: 30 }, "u", now).replace("SUMMARY:", "X-APPLE-TRAVEL-START;X-TITLE=Home:\r\nSUMMARY:");
+    const travel = (patch: Parameters<typeof updateIcs>[1]) => readEvent(updateIcs(text, patch, {}, now), undefined, PRAGUE).travelMinutes;
+    expect(travel({ travelMinutes: 75 })).toBe(75);
+    expect(travel({ title: "New" })).toBe(30);
+    expect(travel({ travelMinutes: 0 })).toBeUndefined();
+    expect(updateIcs(text, { travelMinutes: null }, {}, now)).not.toContain("TRAVEL");
+  });
+  test("changes one occurrence or the series", () => {
+    const one = updateIcs(ics(daily5), { travelMinutes: 15 }, { recurrenceId: "2026-12-08T08:00:00Z", scope: "one" }, now);
+    expect(list(one).map((e) => e.travelMinutes)).toEqual([undefined, 15, undefined, undefined, undefined]);
+    expect(list(updateIcs(ics(daily5), { travelMinutes: 15 }, { scope: "series" }, now)).map((e) => e.travelMinutes)).toEqual([15, 15, 15, 15, 15]);
+  });
+  test("is refused for all-day events and impossible values", () => {
+    const allDay = { title: "D", start: day("2026-12-18"), end: day("2026-12-18") };
+    expect(() => createIcs({ ...allDay, travelMinutes: 30 }, "u", now)).toThrowError(code("INVALID"));
+    expect(() => updateIcs(createIcs(allDay, "u", now), { travelMinutes: 30 }, {}, now)).toThrowError(code("INVALID"));
+    for (const travelMinutes of [-5, 1.5, 100_000]) expect(() => createIcs({ ...input, travelMinutes }, "u", now)).toThrowError(code("INVALID"));
+  });
+});
