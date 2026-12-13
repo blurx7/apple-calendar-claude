@@ -19,7 +19,8 @@ Never ask for an Apple ID password or an app-specific password in the chat. If t
 
 - Work out dates from today's date and the time zone the tools report. Say the actual date when a word such as "Friday" could mean two days.
 - If the reply says `truncated` or `unreadable_events`, mention it.
-- To judge whether the person is free, look at timed events. Mention all-day events separately.
+- To find free time, or to judge whether the person is free, use `find_free_time`. Do not work gaps out yourself. It looks from 09:00 to 21:00 unless you pass `day_start` and `day_end`: say which hours you looked at, and pass others when the person means the evening, the night or working hours.
+- Events marked as all-day do not block time there. Mention them separately: a trip or a day off may matter.
 
 ## Creating
 
@@ -34,15 +35,16 @@ Never ask for an Apple ID password or an app-specific password in the chat. If t
 
 - Find the event first. If several match, ask which one.
 - Pass only the fields that change.
-- For a repeating event, ask whether to change this occurrence or the whole series, unless the person already said it. "This and all following" is not supported; say so.
-- For the whole series, pass the new start of the occurrence you found. The series moves by the same amount.
+- For a repeating event, ask whether to change only this occurrence (`one`), this and all following ones (`following`) or the whole series (`series`), unless the person already said it. "From January on" means `following`, starting with the first occurrence in January.
+- For `series` and `following`, pass the new start of the occurrence you found. The others move by the same amount.
+- After `following` the changed part is a separate series. Use the `event_id` and `version` from the reply. The earlier part is no longer connected to it, so a later change to "all of them" needs both. A series with attendees cannot be divided this way; say so.
 - To put an event into another calendar, use `move_event`, not a copy made by hand. A repeating event moves only with all its repeats: tell the person and get their agreement first.
 
 ## Deleting
 
 1. Find the event and show its title, date and time.
 2. Wait for the person's agreement in this conversation. A request that already names one exact event, such as "delete dinner tomorrow at 7 pm", counts as agreement only if exactly one event matches.
-3. For a repeating event, settle whether it is one occurrence or the whole series.
+3. For a repeating event, settle whether it is one occurrence, this and all following ones, or the whole series.
 4. Delete one event per call. Deletion cannot be undone by this plugin.
 
 ## When something goes wrong
@@ -50,6 +52,10 @@ Never ask for an Apple ID password or an app-specific password in the chat. If t
 - `CONFLICT`: read the event again, show what is different, and repeat only if the person still wants the change.
 - `WRITE_UNKNOWN`: never repeat right away. List that day's events, check whether the change is there, and tell the person.
 - `ATTENDEES_CONFIRM`: say who may be notified. Pass `confirm_attendees` only after a clear yes.
+
+## New version
+
+If a reply contains `update_available`, answer the request first. Then add one short line: which version is out, and that it can be downloaded from the page in the reply and uploaded again under Customize → Plugins. Do not repeat it in the same conversation and do not download anything yourself.
 
 ## Safety
 

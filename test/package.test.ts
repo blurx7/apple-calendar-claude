@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, test } from "vitest";
+import { VERSION } from "../src/update.ts";
 
-const ZIP = "dist/apple-calendar-plugin.zip";
+const BOTH = "dist/apple-calendar-plugin.zip", WINDOWS = "dist/apple-calendar-windows.zip", MAC = "dist/apple-calendar-mac.zip";
+const ZIPS = [BOTH, WINDOWS, MAC];
 const REQUIRED = process.env.REQUIRE_PACKAGE === "1"; // set by the build script
 
 /** macOS refuses programs whose signature does not match their content. Counts pages with a wrong hash. */
@@ -29,38 +31,62 @@ function brokenPages(file: Buffer): number {
   return Infinity;
 }
 
-describe.skipIf(!REQUIRED && !existsSync(ZIP))("plugin package", () => {
-  const files = () => unzipSync(readFileSync(ZIP));
+describe.skipIf(!REQUIRED && !ZIPS.every((z) => existsSync(z)))("plugin package", () => {
+  const files = (zip: string) => unzipSync(readFileSync(zip));
+  const server = (zip: string) => {
+    const bundle = unzipSync(files(zip)["server.mcpb"]!);
+    return { bundle, names: Object.keys(bundle).sort(), manifest: JSON.parse(strFromU8(bundle["manifest.json"]!)) };
+  };
 
-  test("zip layout is valid", () => {
-    expect(Object.keys(files()).sort()).toEqual([
-      ".claude-plugin/plugin.json", "LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt",
+  test.each(ZIPS)("%s has a valid layout", (zip) => {
+    expect(Object.keys(files(zip)).sort()).toEqual([
+      ".claude-plugin/icon.png", ".claude-plugin/plugin.json", "LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt",
       "commands/add.md", "commands/today.md", "commands/week.md", "server.mcpb", "skills/apple-calendar/SKILL.md",
     ]);
-    expect(statSync(ZIP).size).toBeLessThan(200 * 1024 * 1024);
+    expect(statSync(zip).size).toBeLessThan((zip === BOTH ? 100 : 55) * 1024 * 1024);
   });
 
-  test("the server bundle starts without Node on Windows and Apple silicon", () => {
-    const bundle = unzipSync(files()["server.mcpb"]!, { filter: () => true });
-    expect(Object.keys(bundle).sort()).toEqual(["launch.sh", "manifest.json", "server-darwin-arm64", "server-windows-x64.exe"]);
-    const manifest = JSON.parse(strFromU8(bundle["manifest.json"]!));
+  const WINDOWS_COMMAND = "${__dirname}/server-windows-x64.exe", MAC_COMMAND = { command: "/bin/sh", args: ["${__dirname}/launch.sh"] };
+
+  test("the package for both systems starts the right program", () => {
+    const { names, manifest } = server(BOTH);
+    expect(names).toEqual(["icon.png", "launch.sh", "manifest.json", "server-darwin-arm64", "server-windows-x64.exe"]);
     expect(manifest.server.type).toBe("binary");
-    expect(manifest.server.mcp_config.command).toBe("${__dirname}/server-windows-x64.exe");
-    expect(manifest.server.mcp_config.platform_overrides.darwin).toEqual({ command: "/bin/sh", args: ["${__dirname}/launch.sh"] });
+    expect(manifest.server.mcp_config).toMatchObject({ command: WINDOWS_COMMAND, platform_overrides: { darwin: MAC_COMMAND } });
+    expect(manifest.compatibility.platforms).toEqual(["win32", "darwin"]);
+  });
+
+  test("the Windows package has only the Windows program", () => {
+    const { names, manifest } = server(WINDOWS);
+    expect(names).toEqual(["icon.png", "manifest.json", "server-windows-x64.exe"]);
+    expect(manifest.server).toEqual({ type: "binary", entry_point: "server-windows-x64.exe", mcp_config: { command: WINDOWS_COMMAND, args: [] } });
+    expect(manifest.compatibility.platforms).toEqual(["win32"]);
+  });
+
+  test("the Mac package has only the Mac program", () => {
+    const { names, manifest } = server(MAC);
+    expect(names).toEqual(["icon.png", "launch.sh", "manifest.json", "server-darwin-arm64"]);
+    expect(manifest.server).toEqual({ type: "binary", entry_point: "server-darwin-arm64", mcp_config: MAC_COMMAND });
+    expect(manifest.compatibility.platforms).toEqual(["darwin"]);
+  });
+
+  test.each([BOTH, MAC])("%s carries a Mac program with a valid signature", (zip) => {
+    const { bundle } = server(zip);
     expect(strFromU8(bundle["launch.sh"]!)).not.toContain("\r");
     expect(brokenPages(Buffer.from(bundle["server-darwin-arm64"]!))).toBe(0);
   });
 
   test("versions agree", () => {
-    const all = files();
     const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-    expect(JSON.parse(strFromU8(all[".claude-plugin/plugin.json"]!)).version).toBe(version);
-    expect(JSON.parse(strFromU8(unzipSync(all["server.mcpb"]!, { filter: (f) => f.name === "manifest.json" })["manifest.json"]!)).version).toBe(version);
-    expect(readFileSync("src/mcp/tools.ts", "utf8")).toContain(`version: "${version}"`);
+    for (const zip of ZIPS) {
+      expect(JSON.parse(strFromU8(files(zip)[".claude-plugin/plugin.json"]!)).version).toBe(version);
+      expect(server(zip).manifest.version).toBe(version);
+    }
+    expect(VERSION).toBe(version);
   });
 
   test("bundled components carry their licenses", () => {
-    const notices = strFromU8(files()["THIRD-PARTY-NOTICES.txt"]!);
+    const notices = strFromU8(files(BOTH)["THIRD-PARTY-NOTICES.txt"]!);
     for (const name of ["ical.js", "luxon", "zod", "timezones-ical-library", "@modelcontextprotocol/sdk", "fast-xml-parser", "Bun"]) expect(notices).toContain(name);
   });
 });
