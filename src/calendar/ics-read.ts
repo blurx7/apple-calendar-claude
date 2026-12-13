@@ -43,6 +43,18 @@ export function relativeAlarms(event: ICAL.Component): { alarm: ICAL.Component; 
   });
 }
 
+/** Alarms set to an exact moment. They do not follow the event by themselves. */
+export function fixedAlarms(event: ICAL.Component): { alarm: ICAL.Component; ms: number }[] {
+  return event.getAllSubcomponents("valarm").flatMap((alarm) => {
+    const action = String(alarm.getFirstPropertyValue("action") ?? "").toUpperCase();
+    const value = alarm.getFirstPropertyValue("trigger") as unknown;
+    // A snoozed reminder is linked to the original one.
+    if (!["DISPLAY", "AUDIO"].includes(action) || !(value instanceof ICAL.Time) || alarm.hasProperty("related-to")) return [];
+    return [{ alarm, ms: value.toUnixTime() * 1000 }];
+  });
+}
+const YEAR_MINUTES = 366 * 1440;
+
 export function textOf(event: ICAL.Component, name: string): string | undefined {
   const value = event.getFirstPropertyValue(name);
   return value === null || value === undefined || value === "" ? undefined : String(value);
@@ -98,6 +110,12 @@ export function toOccurrence(
     reminderMinutes: relativeAlarms(component).map((a) => a.minutes),
     attendees: people(component),
   };
+  // An exact moment comes once, so in a series it belongs to the first occurrence. Apple also stores a placeholder from 1976.
+  if (isOverride || !slot || slotKey(slot) === slotKey(startOf(component, root, timezone))) {
+    const base = times.startMs - (start.isDate ? 0 : (travelOf(component) ?? 0) * 60_000);
+    const fixed = fixedAlarms(component).map((a) => Math.round((base - a.ms) / 60_000));
+    event.reminderMinutes.push(...fixed.filter((m) => Math.abs(m) <= YEAR_MINUTES));
+  }
   if (series.recurring && slot) event.recurrenceId = slotKey(slot);
   const location = textOf(component, "location"), notes = textOf(component, "description"), url = textOf(component, "url");
   if (location) event.location = location;
@@ -106,6 +124,7 @@ export function toOccurrence(
   const travel = travelOf(component);
   if (travel) event.travelMinutes = travel;
   if (String(component.getFirstPropertyValue("status") ?? "").toUpperCase() === "CANCELLED") event.cancelled = true;
+  if (String(component.getFirstPropertyValue("transp") ?? "").toUpperCase() === "TRANSPARENT") event.showsAsFree = true;
   const recurrence = series.master && readRecurrence(series.master, startOf(series.master, root, timezone));
   if (recurrence) event.recurrence = recurrence;
   return { event, startMs: times.startMs, endMs: times.endMs };

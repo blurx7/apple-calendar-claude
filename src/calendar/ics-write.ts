@@ -5,7 +5,7 @@ import {
   DAY, ianaZone, isRecurringMaster, parseCalendar, readTime, ruleSlots, slotKey, slots, splitEvents, startOf, timeValues, toIcalTime,
   type EventParts, type TimeValue, type Zone,
 } from "./ics-common.ts";
-import { durationOf, relativeAlarms, textOf, toOccurrence, TRAVEL, travelOf } from "./ics-read.ts";
+import { durationOf, fixedAlarms, relativeAlarms, textOf, toOccurrence, TRAVEL, travelOf } from "./ics-read.ts";
 import { CalendarError, type EventInput, type EventPatch, type EventTime, type Recurrence, type Scope } from "./types.ts";
 
 const invalid = (message: string) => new CalendarError("INVALID", message);
@@ -179,7 +179,7 @@ function setText(event: ICAL.Component, name: string, value: string | null): voi
 }
 
 function setReminders(event: ICAL.Component, minutes: number[]): void {
-  for (const { alarm } of relativeAlarms(event)) event.removeSubcomponent(alarm);
+  for (const { alarm } of [...relativeAlarms(event), ...fixedAlarms(event)]) event.removeSubcomponent(alarm);
   for (const before of minutes) {
     if (!Number.isInteger(before)) throw invalid("Reminders must be whole minutes");
     const alarm = new ICAL.Component("valarm");
@@ -206,7 +206,22 @@ function setTravel(event: ICAL.Component, minutes: number | null): void {
   event.addProperty(prop);
 }
 
-const remindersKey = (event: ICAL.Component) => relativeAlarms(event).map((a) => a.minutes).sort((a, b) => a - b).join();
+const remindersKey = (event: ICAL.Component) =>
+  [relativeAlarms(event).map((a) => a.minutes), fixedAlarms(event).map((a) => a.ms)].map((l) => l.sort((a, b) => a - b).join()).join("|");
+
+/** Remembers where each event starts; the returned function moves its fixed-time reminders by the same amount. */
+function followStarts(root: ICAL.Component, timezone: string): () => void {
+  const msOf = (event: ICAL.Component) => { const s = startOf(event, root, timezone); return (s.isDate ? ianaZone(timezone) : s.zone).toMs(s.wall); };
+  const before = root.getAllSubcomponents("vevent").map((event) => ({ event, ms: msOf(event), alarms: fixedAlarms(event) })).filter((e) => e.alarms.length);
+  return () => {
+    const left = new Set(root.getAllSubcomponents("vevent"));
+    for (const { event, ms, alarms } of before) {
+      const shift = left.has(event) ? msOf(event) - ms : 0;
+      const kept = new Set(event.getAllSubcomponents("valarm"));
+      if (shift) for (const a of alarms) if (kept.has(a.alarm)) a.alarm.getFirstProperty("trigger")!.setValue(utcUntil(a.ms + shift));
+    }
+  };
+}
 
 /** `follows`: change a field only where it still equals the old value of this component. */
 function applyFields(event: ICAL.Component, patch: EventPatch, follows?: ICAL.Component): void {
@@ -289,6 +304,7 @@ function updateOne(parts: EventParts, patch: EventPatch, recurrenceId: string, t
   if (!event) {
     event = copy(master!);
     for (const name of ["rrule", "rdate", "exdate", "exrule"]) event.removeAllProperties(name);
+    for (const { alarm } of fixedAlarms(event)) event.removeSubcomponent(alarm); // it belongs to the first occurrence
     const start = startOf(master!, root, timezone);
     // An extra date may be stored in another zone than the series itself.
     const wall = slot.isDate || start.isDate ? slot.wall : start.zone.toWall(slot.zone.toMs(slot.wall));
@@ -457,7 +473,7 @@ function updateSeries(parts: EventParts, patch: EventPatch, recurrenceId: string
   }
 }
 
-export const SCOPE_MESSAGE = "This event repeats. Choose scope \"one\" for this occurrence or \"series\" for all of them";
+export const SCOPE_MESSAGE = "This event repeats. Choose scope \"one\" for this occurrence, \"following\" for this and all later ones, or \"series\" for all of them";
 
 export function updateIcs(
   text: string, patch: EventPatch, target: { recurrenceId?: string; scope?: Scope }, now: Date, timezone = "UTC",
@@ -465,12 +481,15 @@ export function updateIcs(
   const parts = splitEvents(parseCalendar(text));
   const { root, master, overrides } = parts;
   const recurring = overrides.length > 0 || (!!master && isRecurringMaster(master));
+  const moveFixedAlarms = followStarts(root, timezone);
   if (!recurring) {
     if (!master) throw notFound();
     updateSingle(master, root, patch, timezone);
     touch(master, now);
   } else if (!target.scope) {
     throw new CalendarError("SCOPE_REQUIRED", SCOPE_MESSAGE);
+  } else if (target.scope === "following") {
+    throw invalid("Split the series first");
   } else if (target.scope === "one") {
     if (!target.recurrenceId) throw invalid("Choose which occurrence to change");
     touch(updateOne(parts, patch, target.recurrenceId, timezone), now);
@@ -478,7 +497,71 @@ export function updateIcs(
     updateSeries(parts, patch, target.recurrenceId, timezone);
     for (const event of root.getAllSubcomponents("vevent")) touch(event, now);
   }
+  moveFixedAlarms();
   return root.toString() + "\r\n";
+}
+
+const SPLIT_CHECK = 5 * 366 * DAY;
+
+/**
+ * Cuts a series before the given occurrence. `head` keeps the old UID and ends there, `tail` goes on from it under a new UID.
+ * Without `head` nothing takes place earlier, so the whole series is meant.
+ */
+export function splitSeries(text: string, recurrenceId: string, uid: string, now: Date, timezone = "UTC"): { head?: string; tail: string } {
+  const unclear = () => invalid("This series cannot be divided safely here. Change single occurrences or the whole series");
+  const load = () => {
+    const parts = splitEvents(parseCalendar(text));
+    if (!parts.master) throw invalid("Only this occurrence was shared with you, so the series cannot be changed");
+    return { ...parts, master: parts.master };
+  };
+  const ms = (v: TimeValue) => v.zone.toMs(v.wall);
+  const whole = load();
+  const start = startOf(whole.master, whole.root, timezone);
+  const slot = findSlot(whole, recurrenceId, timezone);
+  if (slot.isDate !== start.isDate || whole.master.getAllProperties("rrule").length > 1 || whole.master.hasProperty("exrule")) throw unclear();
+  const cut = ms(slot), horizon = cut + SPLIT_CHECK;
+  const keys = (p: { root: ICAL.Component; master: ICAL.Component }) => [...slots(p.master, p.root, timezone, horizon)].map(slotKey).sort();
+  const before = slots(whole.master, whole.root, timezone, cut).next();
+  if (before.done) return { tail: text };
+
+  const rule = whole.master.getFirstPropertyValue("rrule") as unknown as ICAL.Recur | null;
+  const tzid = tzidOf(whole.master, "dtstart", start);
+  const stampOf = (v: TimeValue): Stamp => (start.isDate ? { ...v, tzid: undefined } : { isDate: false, zone: start.zone, tzid, wall: start.zone.toWall(ms(v)) });
+  /** Keeps the dates and changed occurrences of one side. */
+  const keep = (parts: ReturnType<typeof load>, mine: (at: number) => boolean) => {
+    for (const name of ["exdate", "rdate"]) {
+      const values = parts.master.getAllProperties(name).flatMap((p) => timeValues(p, parts.root, timezone));
+      setTimes(parts.master, parts.root, name, values.filter((v) => mine(ms(v))).map(stampOf));
+    }
+    for (const event of parts.overrides) if (!mine(ms(readTime(event, "recurrence-id", parts.root, timezone)!))) parts.root.removeSubcomponent(event);
+  };
+
+  const head = load();
+  if (rule) {
+    const ended = rule.clone();
+    ended.count = null as never;
+    setRule(head.master, ended, start.isDate ? toIcalTime(slot.wall.minus({ days: 1 }), true) : utcUntil(cut - 1000));
+  }
+  keep(head, (at) => at < cut);
+
+  const tail = load();
+  const from = stampOf(slot), length = durationOf(tail.master, tail.root, timezone), endZone = endZoneOf(tail.master, tail.root, timezone);
+  if (rule?.count) {
+    const left = rule.count - [...ruleSlots(whole.master, whole.root, timezone, cut)].length;
+    const rest = rule.clone();
+    rest.count = left as never;
+    if (left > 0) setRule(tail.master, rest, null);
+    else tail.master.removeAllProperties("rrule");
+  }
+  for (const { alarm } of fixedAlarms(tail.master)) tail.master.removeSubcomponent(alarm); // it belongs to the first occurrence
+  setTimes(tail.master, tail.root, "dtstart", [from]);
+  setEnd(tail.master, tail.root, from, length, endZone);
+  keep(tail, (at) => at >= cut);
+
+  // Unusual rules count from their first day, so make sure nothing was lost, added or moved.
+  if ([...keys(head), ...keys(tail)].sort().join() !== keys(whole).join()) throw unclear();
+  for (const parts of [head, tail]) for (const event of parts.root.getAllSubcomponents("vevent")) touch(event, now);
+  return { head: head.root.toString() + "\r\n", tail: withUid(tail.root.toString(), uid) };
 }
 
 /** The same event or series under another UID. */

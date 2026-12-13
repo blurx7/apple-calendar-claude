@@ -252,3 +252,101 @@ describe("moving to another calendar", () => {
     expect(files("home")).toHaveLength(1);
   });
 });
+
+describe("this and all following occurrences", () => {
+  const weekly = (...extra: string[]) => timed("Gym", "20261207T180000", "RRULE:FREQ=WEEKLY;COUNT=4", ...extra);
+  const files = () => [...fake.calendars.get("/123/calendars/home/")!.objects.values()].map((o) => o.ics);
+  const second = async () => (await service.listEvents(december)).events[1]!;
+  const shown = async () => localStarts((await service.listEvents(december)).events);
+
+  test("change from here on, earlier ones stay", async () => {
+    fake.put("home", "a.ics", weekly());
+    const e = await second();
+    const view = await service.updateEvent(e.id, e.version, { start: at("2026-12-14T19:00"), title: "Late gym" }, { scope: "following" });
+    expect(view).toMatchObject({ title: "Late gym", isRecurring: true, start: at("2026-12-14T19:00") });
+    expect(await shown()).toEqual(["2026-12-07T18:00", "2026-12-14T19:00", "2026-12-21T19:00", "2026-12-28T19:00"]);
+    expect((await service.listEvents(december)).events.map((x) => x.title)).toEqual(["Gym", "Late gym", "Late gym", "Late gym"]);
+    expect((await service.getEvent(view.id)).version).toBe(view.version);
+  });
+  test("from the first occurrence the whole series changes in place", async () => {
+    fake.put("home", "a.ics", weekly());
+    const e = await only();
+    await service.updateEvent(e.id, e.version, { title: "New" }, { scope: "following" });
+    expect(files()).toHaveLength(1);
+    expect((await service.listEvents(december)).events.map((x) => x.title)).toEqual(["New", "New", "New", "New"]);
+  });
+  test("delete from here on", async () => {
+    fake.put("home", "a.ics", weekly());
+    const e = await second();
+    await service.deleteEvent(e.id, e.version, { scope: "following" });
+    expect(await shown()).toEqual(["2026-12-07T18:00"]);
+    const first = await only();
+    await service.deleteEvent(first.id, first.version, { scope: "following" });
+    expect(files()).toEqual([]);
+  });
+  test("meetings with attendees are not split, but can end early after agreement", async () => {
+    fake.put("home", "a.ics", weekly(...people));
+    const e = await second();
+    await expect(service.updateEvent(e.id, e.version, { title: "X" }, { scope: "following", confirmAttendees: true })).rejects.toThrowError(code("INVALID"));
+    await expect(service.deleteEvent(e.id, e.version, { scope: "following" })).rejects.toThrowError(code("ATTENDEES_CONFIRM"));
+    expect(fake.writes()).toEqual([]);
+    await service.deleteEvent(e.id, e.version, { scope: "following", confirmAttendees: true });
+    expect(await shown()).toEqual(["2026-12-07T18:00"]);
+  });
+  test("takes the new part back when the series was changed meanwhile", async () => {
+    fake.put("home", "a.ics", weekly());
+    const e = await second();
+    let armed = true;
+    fake.intercept = (r) => { if (r.method === "PUT" && armed) { armed = false; fake.put("home", "a.ics", weekly("LOCATION:Changed")); } return false; };
+    await expect(service.updateEvent(e.id, e.version, { title: "X" }, { scope: "following" })).rejects.toThrowError(code("CONFLICT"));
+    expect(files()).toHaveLength(1);
+    expect(files()[0]).toContain("Changed");
+  });
+  test("reports an unclear state when the second answer is lost", async () => {
+    fake.put("home", "a.ics", weekly());
+    const e = await second();
+    fake.intercept = (r, res) => r.method === "PUT" && r.path.endsWith("/a.ics") && (res.destroy(), true);
+    await expect(service.updateEvent(e.id, e.version, { title: "X" }, { scope: "following" })).rejects.toThrowError(expect.objectContaining({ code: "WRITE_UNKNOWN", message: expect.stringMatching(/twice/) }));
+  });
+});
+
+describe("free time", () => {
+  const free = (extra = {}) => service.findFreeTime({ from: "2026-12-14", to: "2026-12-14", minutes: 60, dayStart: "09:00", dayEnd: "18:00", timezone: PRAGUE, ...extra });
+  const gaps = async (extra = {}) => (await free(extra)).slots.map((s) => `${s.start.slice(8)}-${s.end.slice(11)}`);
+  test("is what is left between events, travel included", async () => {
+    fake.put("home", "a.ics", timed("A", "20261214T100000"));
+    fake.put("work", "b.ics", timed("B", "20261214T103000"));
+    fake.put("home", "c.ics", timed("C", "20261214T150000", "X-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT30M"));
+    expect(await gaps()).toEqual(["14T09:00-10:00", "14T11:30-14:30", "14T16:00-18:00"]);
+    expect(await gaps({ minutes: 150 })).toEqual(["14T11:30-14:30"]);
+    expect(await gaps({ calendarIds: [id("work")] })).toEqual(["14T09:00-10:30", "14T11:30-18:00"]);
+  });
+  test("ignores cancelled events and those shown as free, and reports all-day events", async () => {
+    fake.put("home", "a.ics", timed("A", "20261214T100000", "STATUS:CANCELLED"));
+    fake.put("home", "b.ics", timed("B", "20261214T120000", "TRANSP:TRANSPARENT"));
+    fake.put("home", "c.ics", ics(["SUMMARY:Holiday", "DTSTART;VALUE=DATE:20261214"]));
+    fake.put("home", "bad.ics", "broken");
+    const result = await free();
+    expect(result.slots).toEqual([{ start: "2026-12-14T09:00", end: "2026-12-14T18:00", minutes: 540 }]);
+    expect(result.allDay.map((e) => e.title)).toEqual(["Holiday"]);
+    expect(result.skipped).toBe(1);
+  });
+  test("covers several days, night events and nothing in the past", async () => {
+    fake.put("home", "a.ics", timed("Night", "20261214T230000").replace("PT1H", "PT11H"));
+    expect(await gaps({ to: "2026-12-15" })).toEqual(["14T09:00-18:00", "15T10:00-18:00"]);
+    // It is 11:00 in Prague on 13 December.
+    expect(await gaps({ from: "2026-12-12", to: "2026-12-13" })).toEqual(["13T11:00-18:00"]);
+    expect(await gaps({ dayStart: "22:00", dayEnd: "24:00" })).toEqual(["14T22:00-23:00"]);
+  });
+  test("counts more events than a list would return", async () => {
+    fake.put("home", "a.ics", timed("Dense", "20260101T090000", "RRULE:FREQ=DAILY"));
+    for (let i = 0; i < 12; i++) fake.put("home", `d${i}.ics`, timed("D", "20260101T090000", "RRULE:FREQ=DAILY"));
+    expect(await gaps({ from: "2027-01-25", to: "2027-01-25" })).toEqual(["25T10:00-18:00"]);
+    expect((await free({ from: "2026-12-14", to: "2027-02-10", dayEnd: "10:00", minutes: 30 })).slots).toEqual([]);
+  });
+  test("refuses impossible requests", async () => {
+    for (const bad of [{ minutes: 0 }, { dayStart: "18:00", dayEnd: "09:00" }, { to: "2026-12-10" }, { to: "2027-12-14" }]) {
+      await expect(free(bad)).rejects.toThrowError(code("INVALID"));
+    }
+  });
+});

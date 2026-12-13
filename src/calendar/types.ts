@@ -33,6 +33,8 @@ export interface CalendarEvent {
   recurrence?: Recurrence;
   attendees: string[];
   cancelled?: true;
+  /** The event does not block the time. */
+  showsAsFree?: true;
 }
 
 export interface EventInput {
@@ -48,7 +50,7 @@ export interface EventInput {
 }
 /** Missing field: keep. null: clear. */
 export type EventPatch = { [K in keyof EventInput]?: EventInput[K] | null };
-export type Scope = "one" | "series";
+export type Scope = "one" | "following" | "series";
 
 /** ISO times with an offset; `to` is exclusive. */
 export interface Range {

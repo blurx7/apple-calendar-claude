@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { readEvent, readOccurrences } from "../src/calendar/ics-read.ts";
-import { createIcs, deleteOccurrence, updateIcs } from "../src/calendar/ics-write.ts";
+import { createIcs, deleteOccurrence, splitSeries, updateIcs } from "../src/calendar/ics-write.ts";
 import type { EventInput, EventTime } from "../src/calendar/types.ts";
 import { daily5, december, ics, localStarts, PRAGUE } from "./helpers.ts";
 
@@ -277,5 +277,77 @@ describe("travel time", () => {
     expect(() => createIcs({ ...allDay, travelMinutes: 30 }, "u", now)).toThrowError(code("INVALID"));
     expect(() => updateIcs(createIcs(allDay, "u", now), { travelMinutes: 30 }, {}, now)).toThrowError(code("INVALID"));
     for (const travelMinutes of [-5, 1.5, 100_000]) expect(() => createIcs({ ...input, travelMinutes }, "u", now)).toThrowError(code("INVALID"));
+  });
+});
+
+describe("reminders at a fixed time", () => {
+  const alarm = (trigger: string, ...more: string[]) => ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:R", `TRIGGER;VALUE=DATE-TIME:${trigger}`, ...more, "END:VALARM"];
+  const event = (...extra: string[]) => ics(["SUMMARY:E", "DTSTART;TZID=Europe/Prague:20261218T120000", "DURATION:PT1H", ...extra]);
+  const read = (text: string) => readEvent(text, undefined, PRAGUE).reminderMinutes;
+  test("are shown in minutes before the start, or before the departure", () => {
+    expect(read(event(...alarm("20261218T103000Z")))).toEqual([30]);
+    expect(read(event("X-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT20M", ...alarm("20261218T103000Z")))).toEqual([10]);
+  });
+  test("ignores snoozed reminders and Apple's placeholder from 1976", () => {
+    expect(read(event(...alarm("20261218T103000Z", "RELATED-TO;RELTYPE=SNOOZE:x"), ...alarm("19760401T005545Z")))).toEqual([]);
+  });
+  test("move together with the event", () => {
+    const moved = updateIcs(event(...alarm("20261218T103000Z")), { start: at("2026-12-20T15:00") }, {}, now, PRAGUE);
+    expect(read(moved)).toEqual([30]);
+    expect(moved).toContain("TRIGGER;VALUE=DATE-TIME:20261220T133000Z");
+  });
+  test("stay when only the title changes and are replaced or cleared on request", () => {
+    const text = event(...alarm("20261218T103000Z"));
+    expect(updateIcs(text, { title: "New" }, {}, now, PRAGUE)).toContain("20261218T103000Z");
+    expect(read(updateIcs(text, { reminderMinutes: [15] }, {}, now, PRAGUE))).toEqual([15]);
+    expect(updateIcs(text, { reminderMinutes: null }, {}, now, PRAGUE)).not.toContain("VALARM");
+  });
+  test("in a series belong to the first occurrence and are not repeated by changing another one", () => {
+    const text = ics([...daily5, ...alarm("20261207T073000Z")]);
+    expect(list(text).map((e) => e.reminderMinutes)).toEqual([[30], [], [], [], []]);
+    const changed = updateIcs(text, { title: "X" }, { recurrenceId: "2026-12-09T08:00:00Z", scope: "one" }, now, PRAGUE);
+    expect(changed.match(/BEGIN:VALARM/g)).toHaveLength(1);
+    expect(list(updateIcs(text, { start: at("2026-12-07T11:00") }, { recurrenceId: "2026-12-07T08:00:00Z", scope: "series" }, now, PRAGUE))[0]!.reminderMinutes).toEqual([30]);
+  });
+});
+
+describe("splitting a series", () => {
+  const split = (text: string, id: string) => splitSeries(text, id, "tail-1", now, PRAGUE);
+  const both = (text: string, id: string) => { const { head, tail } = split(text, id); return [starts(head!), starts(tail)]; };
+  const S = (rule: string, ...extra: string[]) => ["SUMMARY:S", "DTSTART;TZID=Europe/Prague:20260302T090000", "DURATION:PT1H", `RRULE:${rule}`, ...extra];
+
+  test("by count, with deleted and changed occurrences on both sides", () => {
+    const text = ics(S("FREQ=WEEKLY;COUNT=6", "EXDATE;TZID=Europe/Prague:20260309T090000", "EXDATE;TZID=Europe/Prague:20260330T090000"),
+      ["SUMMARY:C", "RECURRENCE-ID;TZID=Europe/Prague:20260406T090000", "DTSTART;TZID=Europe/Prague:20260406T140000", "DURATION:PT1H"]);
+    expect(both(text, "2026-03-16T08:00:00Z")).toEqual([["2026-03-02T09:00"], ["2026-03-16T09:00", "2026-03-23T09:00", "2026-04-06T14:00"]]);
+    const { head, tail } = split(text, "2026-03-16T08:00:00Z");
+    expect(head).not.toContain("COUNT");
+    expect(tail).toContain("COUNT=4");
+    expect(new Set(tail.match(/^UID:.*$/gm))).toEqual(new Set(["UID:tail-1"]));
+    expect(head).toContain("UID:test-1");
+    expect(head).not.toContain("SUMMARY:C");
+  });
+  test("with an end date, every other week and several weekdays", () => {
+    const text = ics(S("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20260408T070000Z"));
+    const all = starts(text);
+    const [head, tail] = both(text, "2026-03-18T08:00:00Z");
+    expect([...head!, ...tail!]).toEqual(all);
+    expect(tail![0]).toBe("2026-03-18T09:00");
+  });
+  test("endless and all-day", () => {
+    const text = ics(["SUMMARY:D", "DTSTART;VALUE=DATE:20261201", "RRULE:FREQ=WEEKLY"]);
+    expect(both(text, "2026-12-15")).toEqual([["2026-12-01", "2026-12-08"], ["2026-12-15", "2026-12-22", "2026-12-29"]]);
+  });
+  test("from an occurrence that was moved", () => {
+    const text = ics(S("FREQ=WEEKLY;COUNT=4"), ["SUMMARY:S", "RECURRENCE-ID;TZID=Europe/Prague:20260316T090000", "DTSTART;TZID=Europe/Prague:20260317T110000", "DURATION:PT1H"]);
+    expect(both(text, "2026-03-16T08:00:00Z")).toEqual([["2026-03-02T09:00", "2026-03-09T09:00"], ["2026-03-17T11:00", "2026-03-23T09:00"]]);
+  });
+  test("has no first part when nothing takes place before", () => {
+    expect(split(ics(S("FREQ=WEEKLY;COUNT=4")), "2026-03-02T08:00:00Z").head).toBeUndefined();
+    expect(split(ics(S("FREQ=WEEKLY;COUNT=4", "EXDATE;TZID=Europe/Prague:20260302T090000")), "2026-03-09T08:00:00Z").head).toBeUndefined();
+  });
+  test("is refused when the parts would not add up to the same series", () => {
+    const text = ics(S("FREQ=WEEKLY;INTERVAL=2;COUNT=6", "RDATE;TZID=Europe/Prague:20260324T090000"));
+    expect(() => split(text, "2026-03-24T08:00:00Z")).toThrowError(code("INVALID"));
   });
 });
