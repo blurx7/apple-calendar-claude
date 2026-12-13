@@ -6,6 +6,7 @@ import { CalendarService } from "./calendar/service.ts";
 import { ConnectServer } from "./connect/server.ts";
 import { createStore } from "./credentials/store.ts";
 import { createServer } from "./mcp/tools.ts";
+import { findNewerVersion, VERSION } from "./update.ts";
 
 function openBrowser(url: string): void {
   const [file, args] = process.platform === "win32"
@@ -22,6 +23,7 @@ const server = createServer({
   connect: new ConnectServer({ store, verify: (credentials) => new CalDavClient(credentials).verify(), openBrowser }),
   makeService: (credentials) => new CalendarService(new CalDavClient(credentials), timezone),
   timezone,
+  newerVersion: () => findNewerVersion(VERSION),
 });
 // Claude closes stdin when the session ends; without this the process would stay behind.
 process.stdin.on("end", () => process.exit(0)).on("close", () => process.exit(0));

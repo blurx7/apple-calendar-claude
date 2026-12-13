@@ -9,7 +9,7 @@ import { FakeCalDav } from "./fake-caldav.ts";
 import { daily5, ics, PRAGUE } from "./helpers.ts";
 
 const URL_ = "http://127.0.0.1:5000/?token=t";
-let fake: FakeCalDav, saved: Credentials | null, client: Client, opened: number, made: number, outputs: string[];
+let fake: FakeCalDav, saved: Credentials | null, client: Client, opened: number, made: number, outputs: string[], newer: () => Promise<string | undefined>, checks: number;
 
 beforeEach(async () => {
   fake = new FakeCalDav();
@@ -18,11 +18,14 @@ beforeEach(async () => {
   saved = { appleId: "me@example.com", appPassword: fake.password };
   opened = made = 0;
   outputs = [];
+  checks = 0;
+  newer = async () => undefined;
   const server = createServer({
     store: { load: async () => saved, save: async (c) => void (saved = c), clear: async () => void (saved = null) },
     connect: { start: async () => (opened++, URL_) },
     makeService: (c) => (made++, new CalendarService(new CalDavClient(c, { baseUrl, isAllowedHost: () => true, retryDelayMs: 1 }), PRAGUE, () => new Date("2026-12-13T10:00:00Z"))),
     timezone: PRAGUE,
+    newerVersion: () => (checks++, newer()),
     now: () => new Date("2026-12-13T10:00:00Z"),
   });
   client = new Client({ name: "test", version: "1" });
@@ -43,11 +46,11 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 }
 const dinner = { title: "Dinner", start: "2026-12-18T19:00" };
 
-test("lists exactly ten tools with annotations", async () => {
+test("lists exactly eleven tools with annotations", async () => {
   const { tools } = await client.listTools();
   const kind = (t: (typeof tools)[number]) => (t.annotations?.readOnlyHint ? "read" : t.annotations?.destructiveHint ? "destructive" : "safe");
   expect(Object.fromEntries(tools.map((t) => [t.name, kind(t)]))).toEqual({
-    connect: "safe", disconnect: "destructive", list_calendars: "read", list_events: "read", search_events: "read", get_event: "read",
+    connect: "safe", disconnect: "destructive", list_calendars: "read", list_events: "read", search_events: "read", get_event: "read", find_free_time: "read",
     create_event: "safe", update_event: "destructive", move_event: "destructive", delete_event: "destructive",
   });
 });
@@ -218,4 +221,48 @@ test("every reminder comes with the time at which it goes off", async () => {
   // The clocks change on 29 March 2026 in Prague. A day is stored as a calendar day, not as 24 hours.
   expect(await times({ start: "2026-03-29T10:00", reminder_minutes: [1440] })).toEqual(["2026-03-28T10:00"]);
   expect(await times({ start: "2026-12-16T10:00" })).toBeUndefined();
+});
+
+test("this and all following occurrences change from the chosen one on", async () => {
+  fake.put("home", "a.ics", ics(daily5));
+  const third = (await call("list_events", { from: "2026-12-09", to: "2026-12-09" })).json().events[0];
+  const asked = await call("update_event", { event_id: third.event_id, version: third.version, title: "X" });
+  expect(asked.text).toContain("following");
+  const result = await call("update_event", { event_id: third.event_id, version: third.version, scope: "following", start: "2026-12-09T15:00" });
+  expect(result.isError, result.text).toBe(false);
+  expect(result.json().event.event_id).not.toBe(third.event_id);
+  const starts = (await call("list_events", { from: "2026-12-07", to: "2026-12-13" })).json().events.map((e: { start: string }) => e.start);
+  expect(starts).toEqual(["2026-12-07T09:00", "2026-12-08T09:00", "2026-12-09T15:00", "2026-12-10T15:00", "2026-12-11T15:00"]);
+});
+
+test("free time comes with the hours that were searched", async () => {
+  await call("create_event", { ...dinner, travel_minutes: 30 });
+  fake.put("home", "day.ics", ics(["SUMMARY:Holiday", "DTSTART;VALUE=DATE:20261218"]));
+  const result = (await call("find_free_time", { minutes: 120, from: "2026-12-18", to: "2026-12-18" })).json();
+  expect(result).toEqual({
+    from: "2026-12-18", to: "2026-12-18", day_start: "09:00", day_end: "21:00", timezone: PRAGUE,
+    free: [{ start: "2026-12-18T09:00", end: "2026-12-18T18:30", minutes: 570 }],
+    all_day_events: [{ title: "Holiday", start: "2026-12-18", end: "2026-12-18", calendar: "Home" }],
+  });
+  const week = (await call("find_free_time", { minutes: 30, day_start: "18:00", day_end: "24:00" })).json();
+  expect([week.from, week.to]).toEqual(["2026-12-13", "2026-12-19"]);
+  expect(week.free.filter((s: { start: string }) => s.start.startsWith("2026-12-18"))).toEqual([
+    { start: "2026-12-18T18:00", end: "2026-12-18T18:30", minutes: 30 }, { start: "2026-12-18T20:00", end: "2026-12-19T00:00", minutes: 240 },
+  ]);
+  expect((await call("find_free_time", { minutes: 30, day_start: "25:00" })).isError).toBe(true);
+});
+
+test("a new version is mentioned once", async () => {
+  newer = async () => "9.1.0";
+  const first = (await call("list_events")).json();
+  expect(first.update_available).toMatchObject({ version: "9.1.0", page: "https://github.com/blurx7/apple-calendar-claude" });
+  expect((await call("list_events")).json().update_available).toBeUndefined();
+  expect(checks).toBe(1);
+});
+
+test("a slow or failed version check changes nothing", async () => {
+  newer = () => new Promise(() => {});
+  expect((await call("list_events")).json().update_available).toBeUndefined();
+  expect((await call("list_calendars")).isError).toBe(false);
+  expect(checks).toBe(1);
 });
