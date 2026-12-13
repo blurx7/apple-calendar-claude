@@ -2,41 +2,26 @@
 
 # Apple Calendar for Claude
 
-Плагин для Claude: смотрите, создавайте, меняйте и удаляйте события iCloud Календаря прямо в разговоре. [English below](#english).
+**English** | [Русский](README.ru.md)
 
-Неофициальный плагин, не связан с Apple и Anthropic.
+A Claude plugin to view, create, change and delete iCloud Calendar events by talking to Claude.
 
-## Установка
+Unofficial, not affiliated with Apple or Anthropic.
 
-**[Скачать плагин](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (92 МБ)
-
-Один файл для Windows и Mac, распаковывать не нужно.
-
-Нужны Windows 10/11 (x64) или Mac с процессором Apple (M1 и новее), а также Cowork или Claude Code на компьютере. В обычном чате и на телефоне не работает. На Mac плагин пока никто не проверял: напишите в Issues, если попробовали.
-
-1. В Claude откройте **Customize → Plugins → Add → Upload plugin** и выберите zip.
-2. Подождите пару минут, пока плагин загрузится, и откройте **новый** чат в Cowork или Claude Code.
-3. Спросите: «Что у меня сегодня в календаре?» В браузере откроется страница подключения.
-4. Создайте пароль приложения на [account.apple.com](https://account.apple.com) и введите его на этой странице. Основной пароль Apple ID не подойдёт. Никогда не пишите пароли в чат.
-
-Примеры запросов, хранение пароля и ограничения: [подробная инструкция](plugin/README.md).
-
-## English
-
-A Claude plugin to view, create, change and delete iCloud Calendar events by talking to Claude. Unofficial, not affiliated with Apple or Anthropic.
+## Install
 
 **[Download the plugin](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (92 MB)
 
 One file for Windows and Mac, do not unpack it.
 
-You need Windows 10/11 (x64) or a Mac with Apple silicon (not tested yet), and Cowork or Claude Code on your computer. It does not work in regular chat or on phones.
+You need Windows 10/11 (x64) or a Mac with Apple silicon (M1 or later), and Cowork or Claude Code on your computer. It does not work in regular chat or on phones. Nobody has tested it on a Mac yet: if you try it, please tell us in Issues.
 
 1. In Claude open **Customize → Plugins → Add → Upload plugin** and choose the zip.
 2. Wait a couple of minutes for it to load, then open a **new** chat in Cowork or Claude Code.
 3. Ask: "What's on my calendar today?" A connection page opens in your browser.
-4. Create an app-specific password at [account.apple.com](https://account.apple.com) and enter it on that page. Never type passwords in the chat.
+4. Create an app-specific password at [account.apple.com](https://account.apple.com) and enter it on that page. Your main Apple ID password will not work. Never type passwords in the chat.
 
-Details: [user guide](plugin/README.md#english).
+Example requests, password storage and limits: [user guide](plugin/README.md).
 
 ## Development
 
