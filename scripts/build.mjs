@@ -1,4 +1,4 @@
-// Builds dist/apple-calendar-plugin.zip, one file for Windows and Mac
+// Builds dist/apple-calendar-plugin.zip, for Windows
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { zipSync } from "fflate";
 
 const bun = path.resolve("node_modules/bun/bin/bun.exe"); // the npm package uses this name on every system
-const WINDOWS = "server-windows-x64.exe", MAC = "server-darwin-arm64";
+const WINDOWS = "server-windows-x64.exe";
 // Otherwise the program would read .env and run code named in bunfig.toml from whatever folder it is started in.
 const ISOLATED = ["dotenv", "bunfig", "tsconfig", "package-json"].map((f) => `--no-compile-autoload-${f}`);
 const work = "dist/bundle", bundle = "dist/server.mcpb", zip = "dist/apple-calendar-plugin.zip";
@@ -17,13 +17,9 @@ for (const f of readdirSync("dist")) if (/\.(zip|mcpb)$/.test(f)) rmSync(`dist/$
 const { metafile } = await build({
   entryPoints: ["src/index.ts"], bundle: true, platform: "node", target: "node18", format: "cjs", minify: true, outfile: "dist/server.js", metafile: true, logLevel: "error",
 });
-// No build for Intel Macs: Bun leaves it with a signature that macOS would reject.
-for (const [target, file] of [["bun-windows-x64", WINDOWS], ["bun-darwin-arm64", MAC]]) {
-  execFileSync(bun, ["build", "--compile", ...ISOLATED, `--target=${target}`, "dist/server.js", "--outfile", `${work}/${file}`], { stdio: ["ignore", "ignore", "inherit"] });
-}
+execFileSync(bun, ["build", "--compile", ...ISOLATED, "--target=bun-windows-x64", "dist/server.js", "--outfile", `${work}/${WINDOWS}`], { stdio: ["ignore", "ignore", "inherit"] });
 cpSync("mcpb/manifest.json", `${work}/manifest.json`);
 cpSync("plugin/.claude-plugin/icon.png", `${work}/icon.png`);
-writeFileSync(`${work}/launch.sh`, readFileSync("mcpb/launch.sh", "utf8").replace(/\r\n/g, "\n"));
 execFileSync(process.execPath, ["node_modules/@anthropic-ai/mcpb/dist/cli/cli.js", "pack", work, bundle], { stdio: ["ignore", "ignore", "inherit"] });
 
 const packages = new Set(Object.keys(metafile.inputs).flatMap((f) => f.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0] ?? []));

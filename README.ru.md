@@ -12,9 +12,9 @@
 
 **[Скачать плагин](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (92 МБ)
 
-Один файл для Windows и Mac, распаковывать не нужно.
+Один файл для Windows, распаковывать не нужно.
 
-Нужны Windows 10/11 (x64) или Mac с процессором Apple (M1 и новее), а также Cowork или Claude Code на компьютере. В обычном чате и на телефоне не работает. На Mac плагин пока никто не проверял: напишите в Issues, если попробовали.
+Нужны Windows 10/11 (x64), а также Cowork или Claude Code на компьютере. В обычном чате, на телефоне и на Mac не работает.
 
 1. В Claude откройте **Customize → Plugins → Add → Upload plugin** и выберите zip.
 2. Подождите пару минут, пока плагин загрузится, и откройте **новый** чат в Cowork или Claude Code.

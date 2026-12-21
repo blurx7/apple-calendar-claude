@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -10,29 +9,6 @@ import { VERSION } from "../src/update.ts";
 
 const ZIP = "dist/apple-calendar-plugin.zip";
 const REQUIRED = process.env.REQUIRE_PACKAGE === "1"; // set by the build script
-
-/** macOS refuses programs whose signature does not match their content. Counts pages with a wrong hash. */
-function brokenPages(file: Buffer): number {
-  let at = 32, signature = -1;
-  for (let left = file.readUInt32LE(16); left > 0; left--) {
-    if (file.readUInt32LE(at) === 0x1d) signature = file.readUInt32LE(at + 8);
-    at += file.readUInt32LE(at + 4);
-  }
-  if (signature < 0) return Infinity;
-  for (let i = 0; i < file.readUInt32BE(signature + 8); i++) {
-    const dir = signature + file.readUInt32BE(signature + 16 + i * 8);
-    if (file.readUInt32BE(dir) !== 0xfade0c02) continue;
-    const hashes = dir + file.readUInt32BE(dir + 16), count = file.readUInt32BE(dir + 28), limit = file.readUInt32BE(dir + 32);
-    const size = file[dir + 36]!, page = 2 ** file[dir + 39]!;
-    let broken = 0;
-    for (let p = 0; p < count; p++) {
-      const actual = createHash("sha256").update(file.subarray(p * page, Math.min((p + 1) * page, limit))).digest().subarray(0, size);
-      if (!actual.equals(file.subarray(hashes + p * size, hashes + (p + 1) * size))) broken++;
-    }
-    return broken;
-  }
-  return Infinity;
-}
 
 describe.skipIf(!REQUIRED && !existsSync(ZIP))("plugin package", () => {
   const files = () => unzipSync(readFileSync(ZIP));
@@ -49,20 +25,13 @@ describe.skipIf(!REQUIRED && !existsSync(ZIP))("plugin package", () => {
     expect(statSync(ZIP).size).toBeLessThan(100 * 1024 * 1024);
   });
 
-  const WINDOWS_COMMAND = "${__dirname}/server-windows-x64.exe", MAC_COMMAND = { command: "/bin/sh", args: ["${__dirname}/launch.sh"] };
-
-  test("the same file starts the right program on Windows and Mac", () => {
+  test("the package starts the Windows program", () => {
     const { names, manifest } = server();
-    expect(names).toEqual(["icon.png", "launch.sh", "manifest.json", "server-darwin-arm64", "server-windows-x64.exe"]);
+    expect(names).toEqual(["icon.png", "manifest.json", "server-windows-x64.exe"]);
     expect(manifest.server.type).toBe("binary");
-    expect(manifest.server.mcp_config).toMatchObject({ command: WINDOWS_COMMAND, platform_overrides: { darwin: MAC_COMMAND } });
-    expect(manifest.compatibility.platforms).toEqual(["win32", "darwin"]);
-  });
-
-  test("the Mac program has a valid signature", () => {
-    const { bundle } = server();
-    expect(strFromU8(bundle["launch.sh"]!)).not.toContain("\r");
-    expect(brokenPages(Buffer.from(bundle["server-darwin-arm64"]!))).toBe(0);
+    expect(manifest.server.mcp_config).toMatchObject({ command: "${__dirname}/server-windows-x64.exe" });
+    expect(manifest.server.mcp_config.platform_overrides).toBeUndefined();
+    expect(manifest.compatibility.platforms).toEqual(["win32"]);
   });
 
   // Claude may start the plugin in a folder with someone else's project.

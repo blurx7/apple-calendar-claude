@@ -1,6 +1,6 @@
 {
   "name": "apple-calendar",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "View, create, edit and delete events in your iCloud Calendar by talking to Claude. Unofficial, not affiliated with Apple.",
   "author": { "name": "blur" },
   "license": "MIT",

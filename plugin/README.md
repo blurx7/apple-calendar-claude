@@ -6,7 +6,7 @@ Unofficial, not affiliated with Apple.
 
 ## Install
 
-You need Windows 10/11 (x64) or a Mac with Apple silicon (M1 or later), and Cowork or Claude Code on this computer. Node.js is not required.
+You need Windows 10/11 (x64) and Cowork or Claude Code on this computer. Node.js is not required. It does not work on a Mac.
 
 1. In Claude open **Customize → Plugins → Add → Upload plugin** and choose the zip you downloaded.
 2. Wait a couple of minutes: the plugin is large and Claude downloads it to your computer. Then open a **new** chat in Cowork or Claude Code and ask: "What's on my calendar today?"
@@ -29,7 +29,7 @@ Two-factor authentication is required. Never enter your main Apple ID password, 
 
 ## Your password
 
-It stays on your computer, protected by Windows (DPAPI) or macOS (Keychain), and is sent only to iCloud. Claude sees the events you ask about. An app-specific password also opens other iCloud data, so to disconnect, ask Claude to disconnect the calendar and then delete the password at account.apple.com.
+It stays on your computer, protected by Windows (DPAPI), and is sent only to iCloud. Claude sees the events you ask about. An app-specific password also opens other iCloud data, so to disconnect, ask Claude to disconnect the calendar and then delete the password at account.apple.com.
 
 ## Updates
 
@@ -42,7 +42,7 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 - Does not work in regular chat or on phones.
 - Cannot invite attendees or add attachments. A series with attendees cannot be changed "from this one on".
 - Shows iCloud calendars only, without Google or calendars subscribed from other services.
-- The program is not signed, so Windows or macOS may warn about it or block it. macOS has not been tested yet.
+- The program is not signed, so Windows may warn about it or block it.
 
 ---
 
@@ -54,7 +54,7 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 
 ### Установка
 
-Нужны Windows 10/11 (x64) или Mac с процессором Apple (M1 и новее), а также Cowork либо Claude Code на этом компьютере. Node.js и другие программы не нужны.
+Нужны Windows 10/11 (x64), а также Cowork либо Claude Code на этом компьютере. Node.js и другие программы не нужны. На Mac не работает.
 
 1. В Claude откройте **Customize → Plugins → Add → Upload plugin** и выберите скачанный zip.
 2. Подождите пару минут: плагин большой, и Claude скачивает его на компьютер. Затем откройте **новый** чат в Cowork или Claude Code и спросите: «Что у меня сегодня в календаре?»
@@ -77,7 +77,7 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 
 ### Где хранится пароль
 
-Только на вашем компьютере, под защитой Windows (DPAPI) или macOS (Keychain). Плагин отправляет его только в iCloud, автор плагина его не получает. События, о которых вы спрашиваете, видит Claude.
+Только на вашем компьютере, под защитой Windows (DPAPI). Плагин отправляет его только в iCloud, автор плагина его не получает. События, о которых вы спрашиваете, видит Claude.
 
 Пароль приложения даёт доступ не только к календарю, но и к другим данным iCloud. Чтобы отключиться, попросите Claude отключить календарь, а затем удалите пароль на account.apple.com.
 
@@ -92,4 +92,4 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 - Не работает в обычном чате и на телефоне.
 - Нельзя приглашать участников и добавлять вложения. Серию с участниками нельзя изменить «с этого раза и дальше».
 - Видны только календари iCloud, без Google и подписок из других сервисов.
-- Программа не подписана: Windows или macOS могут показать предупреждение или заблокировать её. На macOS плагин пока не проверен.
+- Программа не подписана: Windows может показать предупреждение или заблокировать её.

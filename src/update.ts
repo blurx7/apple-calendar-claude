@@ -1,4 +1,4 @@
-export const VERSION = "0.3.1";
+export const VERSION = "0.3.2";
 export const HOME_PAGE = "https://github.com/blurx7/apple-calendar-claude";
 
 const numbers = (version: string) => version.split(".").map(Number);

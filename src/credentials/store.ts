@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { Credentials } from "../calendar/caldav.ts";
 import { CalendarError } from "../calendar/types.ts";
-import { macosStore } from "./macos.ts";
 import { windowsStore } from "./windows.ts";
 
 export interface CredentialStore {
@@ -32,8 +31,7 @@ export function createStore(
 ): CredentialStore {
   const { platform = process.platform, dir = defaultDir(), service = "apple-calendar-claude", run = runProcess } = options;
   if (platform === "win32") return windowsStore(dir, run);
-  if (platform === "darwin") return macosStore(service, run);
-  throw new CalendarError("INVALID", "This plugin works on Windows and macOS only");
+  throw new CalendarError("INVALID", "This plugin works on Windows only");
 }
 
 export const encode = (c: Credentials): string => Buffer.from(JSON.stringify(c)).toString("base64");

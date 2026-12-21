@@ -10,11 +10,11 @@ Unofficial, not affiliated with Apple or Anthropic.
 
 ## Install
 
-**[Download the plugin](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (92 MB)
+**[Download the plugin](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (53 MB)
 
-One file for Windows and Mac, do not unpack it.
+One file for Windows, do not unpack it.
 
-You need Windows 10/11 (x64) or a Mac with Apple silicon (M1 or later), and Cowork or Claude Code on your computer. It does not work in regular chat or on phones. Nobody has tested it on a Mac yet: if you try it, please tell us in Issues.
+You need Windows 10/11 (x64) and Cowork or Claude Code on your computer. It does not work in regular chat, on phones or on a Mac.
 
 1. In Claude open **Customize → Plugins → Add → Upload plugin** and choose the zip.
 2. Wait a couple of minutes for it to load, then open a **new** chat in Cowork or Claude Code.
