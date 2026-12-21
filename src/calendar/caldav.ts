@@ -46,8 +46,10 @@ const parser = new XMLParser({
   processEntities: false, isArray: (name) => ["response", "propstat", "privilege", "comp"].includes(name),
 });
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const decode = (s: string) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) =>
-  hex ? String.fromCodePoint(parseInt(hex, 16)) : dec ? String.fromCodePoint(Number(dec)) : (ENTITIES[name] ?? all));
+/** A reference outside Unicode is left as written: String.fromCodePoint would throw and no list could be read. */
+const codePoint = (n: number, all: string) => (n <= 0x10ffff ? String.fromCodePoint(n) : all);
+export const decode = (s: string) => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) =>
+  hex ? codePoint(parseInt(hex, 16), all) : dec ? codePoint(Number(dec), all) : (ENTITIES[name] ?? all));
 const text = (value: unknown): string | undefined => {
   const raw = typeof value === "object" && value ? (value as Node)["#text"] : value;
   return typeof raw === "string" && raw !== "" ? decode(raw) : undefined;

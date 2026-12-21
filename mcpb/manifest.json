@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "apple-calendar",
   "display_name": "Apple Calendar",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "View, create, edit and delete events in iCloud Calendar",
   "author": { "name": "blur" },
   "license": "MIT",

@@ -55,7 +55,7 @@ const recurrence = z.object({
   until: z.string().regex(DATE).optional().describe("Last possible day, inclusive, YYYY-MM-DD"),
   by_day: z.array(z.string()).optional().describe('Weekdays: "MO". For monthly or yearly also "2MO" (second Monday) or "-1FR" (last Friday)'),
 }).describe("How the event repeats");
-const reminders = z.array(z.number().int()).describe("Reminders in minutes before the start. If the event has travel time, Apple counts them from the departure instead");
+const reminders = z.array(z.number().int().min(-525_600).max(525_600)).max(20).describe("Reminders in minutes before the start. If the event has travel time, Apple counts them from the departure instead");
 const travel = z.number().int().min(0).max(1440);
 const TRAVEL_HINT = "Travel time before the event in minutes. Not for all-day events";
 const eventId = z.string().describe("event_id from list_events, search_events or get_event");

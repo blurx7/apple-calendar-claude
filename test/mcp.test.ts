@@ -266,3 +266,10 @@ test("a slow or failed version check changes nothing", async () => {
   expect((await call("list_calendars")).isError).toBe(false);
   expect(checks).toBe(1);
 });
+
+test("absurd reminder values are refused before anything is saved", async () => {
+  for (const reminder_minutes of [[1e15], [525_601], Array.from({ length: 21 }, () => 10)]) {
+    const result = await call("create_event", { ...dinner, reminder_minutes });
+    expect(result.isError).toBe(true);
+  }
+});

@@ -42,6 +42,7 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 - Does not work in regular chat or on phones.
 - Cannot invite attendees or add attachments. A series with attendees cannot be changed "from this one on".
 - Shows iCloud calendars only, without Google or calendars subscribed from other services.
+- Apple Reminders are not supported: Apple does not give other programs access to them on Windows. For tasks, use a service with an open API, such as Todoist or Google Tasks.
 - The program is not signed, so Windows may warn about it or block it.
 
 ---
@@ -92,4 +93,5 @@ To learn about new versions, the plugin contacts GitHub once per start. It sends
 - Не работает в обычном чате и на телефоне.
 - Нельзя приглашать участников и добавлять вложения. Серию с участниками нельзя изменить «с этого раза и дальше».
 - Видны только календари iCloud, без Google и подписок из других сервисов.
+- Напоминания Apple (Reminders) не поддерживаются: Apple не даёт другим программам доступ к ним на Windows. Для задач возьмите сервис с открытым API, например Todoist или Google Tasks.
 - Программа не подписана: Windows может показать предупреждение или заблокировать её.

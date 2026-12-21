@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { CalDavClient, isICloudUrl } from "../src/calendar/caldav.ts";
+import { CalDavClient, decode, isICloudUrl } from "../src/calendar/caldav.ts";
 import { FakeCalDav } from "./fake-caldav.ts";
 import { december, ics } from "./helpers.ts";
 
@@ -133,4 +133,8 @@ test("a create answered with 412 is unknown, not a conflict: the first attempt m
 test("an unreadable reply is an error, not an empty calendar", async () => {
   fake.intercept = (r, res) => r.method === "REPORT" && (res.writeHead(200).end("<html><body>Sign in</body></html>"), true);
   await expect(client.queryObjects(home(), december)).rejects.toThrowError(code("NETWORK"));
+});
+
+test("numeric references outside Unicode do not break reading", () => {
+  expect(decode("a &#x110000; b &#99999999999; c &#x1F600; &amp; &lt;")).toBe("a &#x110000; b &#99999999999; c \u{1F600} & <");
 });
