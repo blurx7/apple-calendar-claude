@@ -2,10 +2,10 @@ import ICAL from "ical.js";
 import { DateTime, IANAZone } from "luxon";
 import { tzlib_get_ical_block } from "timezones-ical-library";
 import {
-  DAY, ianaZone, isRecurringMaster, parseCalendar, readTime, ruleSlots, slotKey, slots, splitEvents, startOf, timeValues, toIcalTime,
+  DAY, ianaZone, isRecurringMaster, MAX_INTERVAL, parseCalendar, readTime, ruleSlots, slotKey, slots, splitEvents, startOf, timeValues, toIcalTime, toIsoDate,
   type EventParts, type TimeValue, type Zone,
 } from "./ics-common.ts";
-import { durationOf, fixedAlarms, relativeAlarms, textOf, toOccurrence, TRAVEL, travelOf } from "./ics-read.ts";
+import { durationOf, fixedAlarms, relativeAlarms, textOf, toOccurrence, TRAVEL, TRAVEL_START, travelOf } from "./ics-read.ts";
 import { CalendarError, type EventInput, type EventPatch, type EventTime, type Recurrence, type Scope } from "./types.ts";
 
 const invalid = (message: string) => new CalendarError("INVALID", message);
@@ -48,6 +48,8 @@ function ensureZone(root: ICAL.Component, tzid: string): void {
 
 function setTimes(component: ICAL.Component, root: ICAL.Component, name: string, stamps: Stamp[]): void {
   component.removeAllProperties(name);
+  // All-day events have no travel time.
+  if (name === "dtstart" && stamps[0]?.isDate) for (const travel of [TRAVEL, TRAVEL_START]) component.removeAllProperties(travel);
   for (const stamp of stamps) {
     const value = toIcalTime(stamp.wall, stamp.isDate);
     const prop = new ICAL.Property(name);
@@ -105,23 +107,39 @@ function patchedTimes(current: { start: EventTime; end: EventTime }, patch: Even
 
 // ---------- recurrence ----------
 
+const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
 function utcUntil(ms: number): ICAL.Time {
   const t = toIcalTime(DateTime.fromMillis(ms, { zone: "utc" }), false);
   t.zone = ICAL.Timezone.utcTimezone;
   return t;
 }
 
+/** Whether a date is "MO", "2MO" or "-1FR" of its month. */
+function fallsOn(wall: DateTime, byDay: string): boolean {
+  if (WEEKDAYS[wall.weekday % 7] !== byDay.slice(-2)) return false;
+  const n = Number(byDay.slice(0, -2));
+  return n === 0 || n === (n > 0 ? Math.ceil(wall.day / 7) : -Math.ceil((wall.daysInMonth! - wall.day + 1) / 7));
+}
+
 function setRecurrence(event: ICAL.Component, recurrence: Recurrence, start: TimeValue): void {
   const { frequency, interval, count, until, byDay } = recurrence;
   if (count !== undefined && until !== undefined) throw invalid("Use either a number of repeats or an end date, not both");
   if (count !== undefined && (!Number.isInteger(count) || count < 1)) throw invalid("The number of repeats must be 1 or more");
-  if (interval !== undefined && (!Number.isInteger(interval) || interval < 1)) throw invalid("The repeat interval must be 1 or more");
+  if (interval !== undefined && (!Number.isInteger(interval) || interval < 1 || interval > MAX_INTERVAL)) throw invalid(`The repeat interval must be from 1 to ${MAX_INTERVAL}`);
   if (byDay?.some((d) => !/^([+-]?[1-5])?(MO|TU|WE|TH|FR|SA|SU)$/.test(d))) throw invalid("Weekdays must look like MO, 2MO or -1FR");
-  if (frequency === "weekly" && byDay?.some((d) => d.length > 2)) throw invalid("Numbered weekdays work only for monthly and yearly repeats");
+  if (["daily", "weekly"].includes(frequency) && byDay?.some((d) => d.length > 2)) throw invalid("Numbered weekdays work only for monthly and yearly repeats");
+  if (frequency === "yearly" && byDay?.some((d) => d.length === 2)) throw invalid("Yearly repeats need numbered weekdays such as 4TH or -1MO");
+  // The start always takes place, so one outside the rule would be an extra event.
+  if (byDay?.length && !byDay.some((d) => fallsOn(start.wall, d))) {
+    throw invalid(`The first event is on ${toIsoDate(start.wall)}, which is not one of the repeat days (${byDay.join(", ")}). Pass a start on one of them`);
+  }
   const data: Record<string, unknown> = { freq: frequency.toUpperCase() };
   if (interval && interval > 1) data.interval = interval;
   if (count) data.count = count;
   if (byDay?.length) data.byday = byDay;
+  // Without a month "4TH" would mean the fourth Thursday of the year.
+  if (byDay?.length && frequency === "yearly") data.bymonth = start.wall.month;
   const rule = ICAL.Recur.fromData(data as never);
   if (until !== undefined) {
     const last = toStamp({ kind: "date", date: until }).wall;
@@ -132,7 +150,6 @@ function setRecurrence(event: ICAL.Component, recurrence: Recurrence, start: Tim
   event.updatePropertyWithValue("rrule", rule);
 }
 
-const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const shiftWeekday = (day: string, days: number) => WEEKDAYS[(((WEEKDAYS.indexOf(day) + days) % 7) + 7) % 7]!;
 
 /** Moves a rule's weekdays together with the start of the series. Its end is set afterwards. */
@@ -195,7 +212,7 @@ const MAX_TRAVEL = 24 * 60;
 function setTravel(event: ICAL.Component, minutes: number | null): void {
   event.removeAllProperties(TRAVEL);
   if (!minutes) {
-    event.removeAllProperties("x-apple-travel-start");
+    event.removeAllProperties(TRAVEL_START);
     return;
   }
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_TRAVEL) throw invalid("Travel time must be whole minutes, one day at most");

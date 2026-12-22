@@ -32,6 +32,8 @@ export interface CalendarEvent {
   travelMinutes?: number;
   recurrence?: Recurrence;
   attendees: string[];
+  /** Those of the attendees who said no. The person may be one of them, under any of their addresses. */
+  declinedBy?: string[];
   cancelled?: true;
   /** The event does not block the time. */
   showsAsFree?: true;
@@ -60,7 +62,7 @@ export interface Range {
 
 export type ErrorCode =
   | "NOT_CONNECTED" | "AUTH" | "NETWORK" | "WRITE_UNKNOWN" | "READ_ONLY" | "NOT_FOUND"
-  | "CONFLICT" | "SCOPE_REQUIRED" | "ATTENDEES_CONFIRM" | "CALENDAR_REQUIRED" | "INVALID";
+  | "CONFLICT" | "SCOPE_REQUIRED" | "ATTENDEES_CONFIRM" | "CALENDAR_REQUIRED" | "STORAGE" | "INVALID";
 
 export class CalendarError extends Error {
   constructor(public code: ErrorCode, message: string) {

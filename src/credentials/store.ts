@@ -13,12 +13,17 @@ export interface CredentialStore {
 /** Secrets go through stdin only: arguments are visible to other programs. */
 export type Run = (file: string, args: string[], stdin: string) => Promise<{ code: number; stdout: string }>;
 
-const runProcess: Run = (file, args, stdin) => new Promise((resolve) => {
+const RUN_TIMEOUT_MS = 30_000;
+
+/** Code -1: the program did not start, was stopped or took too long. */
+export const runProcess = (file: string, args: string[], stdin: string, timeoutMs = RUN_TIMEOUT_MS): ReturnType<Run> => new Promise((resolve) => {
   const child = spawn(file, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
   let stdout = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-  child.on("error", () => resolve({ code: -1, stdout: "" }));
-  child.on("close", (code) => resolve({ code: code ?? -1, stdout }));
+  const finish = (code: number, output: string) => { clearTimeout(timer); resolve({ code, stdout: output }); };
+  const timer = setTimeout(() => { child.kill(); finish(-1, ""); }, timeoutMs);
+  child.on("error", () => finish(-1, ""));
+  child.on("close", (code) => finish(code ?? -1, stdout));
   child.stdin.on("error", () => {});
   child.stdin.end(stdin);
 });
@@ -27,9 +32,9 @@ const runProcess: Run = (file, args, stdin) => new Promise((resolve) => {
 export const defaultDir = (): string => path.join(homedir(), ".apple-calendar-claude");
 
 export function createStore(
-  options: { platform?: NodeJS.Platform; dir?: string; service?: string; run?: Run } = {},
+  options: { platform?: NodeJS.Platform; dir?: string; run?: Run } = {},
 ): CredentialStore {
-  const { platform = process.platform, dir = defaultDir(), service = "apple-calendar-claude", run = runProcess } = options;
+  const { platform = process.platform, dir = defaultDir(), run = runProcess } = options;
   if (platform === "win32") return windowsStore(dir, run);
   throw new CalendarError("INVALID", "This plugin works on Windows only");
 }

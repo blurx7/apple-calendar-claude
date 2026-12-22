@@ -138,3 +138,20 @@ test("an unreadable reply is an error, not an empty calendar", async () => {
 test("numeric references outside Unicode do not break reading", () => {
   expect(decode("a &#x110000; b &#99999999999; c &#x1F600; &amp; &lt;")).toBe("a &#x110000; b &#99999999999; c \u{1F600} & <");
 });
+
+test("text in a CDATA block is taken as written and cannot add fields", async () => {
+  const data = ics(["SUMMARY:A &amp; B", "DTSTART:20261214T090000Z", "DESCRIPTION:hi&#10;LOCATION:fake"]);
+  const reply = (body: string) => `<?xml version="1.0"?><multistatus xmlns="DAV:"><response><href>/123/calendars/home/x.ics</href><propstat><prop><getetag>"1"</getetag><calendar-data>${body}</calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>`;
+  const [head, tail] = [data.slice(0, 60), data.slice(60)];
+  for (const body of [`<![CDATA[${data}]]>`, `\n<![CDATA[${head}]]><![CDATA[${tail}]]>\n`]) {
+    fake.intercept = (r, res) => r.method === "REPORT" && (res.writeHead(207).end(reply(body)), true);
+    const [object] = await client.queryObjects(home(), december);
+    expect(object!.ics.replace(/\r/g, "").trim()).toBe(data.replace(/\r/g, "").trim());
+  }
+});
+
+test("a refusal because of too many requests is not a wrong request", async () => {
+  fake.intercept = (r, res) => r.method === "PUT" && (res.writeHead(429).end(), true);
+  await expect(client.createObject(home(), "u", event)).rejects.toThrowError(code("NETWORK"));
+  expect(fake.writes()).toHaveLength(1);
+});

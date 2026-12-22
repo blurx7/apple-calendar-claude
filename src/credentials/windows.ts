@@ -1,6 +1,9 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CalendarError } from "../calendar/types.ts";
 import { decode, encode, saveFailed, type CredentialStore, type Run } from "./store.ts";
+
+const unreadable = () => new CalendarError("STORAGE", "The saved sign-in could not be read from the computer's protected storage");
 
 /** DPAPI: only the same Windows user on the same computer can decrypt the file. */
 const script = (method: "Protect" | "Unprotect") =>
@@ -15,9 +18,13 @@ export function windowsStore(dir: string, run: Run): CredentialStore {
     run(powershell, ["-NoProfile", "-NonInteractive", "-Command", script(method)], input);
   return {
     async load() {
-      const sealed = await readFile(file, "utf8").catch(() => null);
+      const sealed = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw unreadable();
+      });
       if (!sealed) return null;
       const { code, stdout } = await dpapi("Unprotect", sealed);
+      if (code === -1) throw unreadable(); // says nothing about the file, so the sign-in must not look lost
       return code === 0 ? decode(stdout) : null;
     },
     async save(credentials) {

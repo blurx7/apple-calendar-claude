@@ -148,3 +148,10 @@ describe("time zones from the event file", () => {
     }
   });
 });
+
+test.each(["DAILY;INTERVAL=1000000000", "WEEKLY;INTERVAL=1000000000"])("a huge interval is refused at once: %s", (rule) => {
+  const started = Date.now();
+  expect(() => readOccurrences(ics(["DTSTART:20260101T090000Z", `RRULE:FREQ=${rule}`]), december, PRAGUE)).toThrowError(expect.objectContaining({ code: "INVALID" }));
+  expect(readOccurrences(ics(["DTSTART:20240318T090000Z", "RRULE:FREQ=DAILY;INTERVAL=1000"]), december, PRAGUE)).toHaveLength(1);
+  expect(Date.now() - started).toBeLessThan(2000);
+});

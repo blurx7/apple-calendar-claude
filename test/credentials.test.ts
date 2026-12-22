@@ -1,21 +1,20 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createStore, type Run } from "../src/credentials/store.ts";
+import { createStore, runProcess, type Run } from "../src/credentials/store.ts";
 
 const creds = { appleId: "имя\"'$@example.com", appPassword: "abcd-efgh-ijkl-mnop" };
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "cal-cred-")); });
 afterEach(() => rm(dir, { recursive: true, force: true }));
-const service = `apple-calendar-claude-test-${process.pid}`;
 
 test.runIf(process.platform === "win32")("round-trips on this OS, hides the password and clears twice", async () => {
-  const store = createStore({ dir, service });
+  const store = createStore({ dir });
   expect(await store.load()).toBeNull();
   await store.save(creds);
-  expect(await createStore({ dir, service }).load()).toEqual(creds);
+  expect(await createStore({ dir }).load()).toEqual(creds);
   for (const file of await readdir(dir)) {
     const content = await readFile(path.join(dir, file), "utf8");
     for (const secret of [creds.appPassword, b64(creds.appPassword), b64(JSON.stringify(creds))]) expect(content).not.toContain(secret);
@@ -60,4 +59,19 @@ test.each(["win32"] as const)("a failed save on %s is reported without the secre
 
 test("other systems are refused clearly", () => {
   expect(() => createStore({ platform: "linux" })).toThrowError(/Windows only/);
+});
+
+test("a tool that does not run or a locked file is an error, not a missing sign-in", async () => {
+  await writeFile(path.join(dir, "credentials.dat"), "AAAA");
+  await expect(createStore({ platform: "win32", dir, run: async () => ({ code: -1, stdout: "" }) }).load()).rejects.toMatchObject({ code: "STORAGE" });
+  await rm(path.join(dir, "credentials.dat"));
+  await mkdir(path.join(dir, "credentials.dat")); // exists but cannot be read
+  await expect(createStore({ platform: "win32", dir }).load()).rejects.toMatchObject({ code: "STORAGE" });
+});
+
+test("a tool that hangs is stopped", async () => {
+  const started = Date.now();
+  expect(await runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], "", 200)).toEqual({ code: -1, stdout: "" });
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(await runProcess(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], "ok")).toEqual({ code: 0, stdout: "ok" });
 });

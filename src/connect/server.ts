@@ -47,19 +47,24 @@ export class ConnectServer {
     this.#options = options;
   }
 
-  /** Opens the page in the browser and returns its address. Parallel calls share one page. */
-  start(): Promise<string> {
-    this.#starting ??= this.#open().finally(() => (this.#starting = undefined));
+  /**
+   * Returns the address of the page and opens it in the browser. Parallel calls share one page.
+   * With `reopen` false a page that is already open is not opened in another tab.
+   */
+  start(reopen = true): Promise<string> {
+    this.#starting ??= this.#open(reopen).finally(() => (this.#starting = undefined));
     return this.#starting;
   }
 
-  async #open(): Promise<string> {
-    if (!this.#session || this.#session.used || Date.now() >= this.#session.expiresAt) {
+  async #open(reopen: boolean): Promise<string> {
+    const fresh = !this.#session || this.#session.used || Date.now() >= this.#session.expiresAt;
+    if (fresh) {
       await this.stop();
       this.#session = await this.#listen();
     }
-    this.#options.openBrowser(this.#session.url);
-    return this.#session.url;
+    const { url } = this.#session!;
+    if (fresh || reopen) this.#options.openBrowser(url);
+    return url;
   }
 
   async stop(): Promise<void> {

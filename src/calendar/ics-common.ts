@@ -138,6 +138,8 @@ export function startOf(event: ICAL.Component, root: ICAL.Component, fallback: s
 export const isRecurringMaster = (event: ICAL.Component): boolean => event.hasProperty("rrule") || event.hasProperty("rdate");
 
 const MAX_STEPS = 50_000, MAX_TRIES = 20_000;
+/** ical.js steps through long intervals day by day, so a huge one would hang the whole server. */
+export const MAX_INTERVAL = 1000;
 const tooOften = () => new CalendarError("INVALID", "The event has a repeat rule that cannot be read");
 
 type Iterator = { next(): ICAL.Time | null; check_contracting_rules(): boolean };
@@ -186,7 +188,7 @@ export function* ruleSlots(master: ICAL.Component, root: ICAL.Component, fallbac
   const skipBefore = Number.isFinite(fromMs) ? start.zone.toWall(fromMs).toMillis() - DAY : -Infinity;
   for (const prop of master.getAllProperties("rrule")) {
     const rule = (prop.getFirstValue() as unknown as ICAL.Recur).clone();
-    if (["SECONDLY", "MINUTELY", "HOURLY"].includes(rule.freq)) throw tooOften();
+    if (["SECONDLY", "MINUTELY", "HOURLY"].includes(rule.freq) || rule.interval > MAX_INTERVAL) throw tooOften();
     const bound = Number.isFinite(untilMs) ? start.zone.toWall(untilMs).plus({ days: 1 }) : undefined;
     const until = untilWall(rule, start);
     const last = until && bound ? (until < bound ? until : bound) : (until ?? bound);
