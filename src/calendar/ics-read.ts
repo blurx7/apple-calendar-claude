@@ -60,7 +60,7 @@ export function textOf(event: ICAL.Component, name: string): string | undefined 
   return value === null || value === undefined || value === "" ? undefined : String(value);
 }
 
-export const TRAVEL = "x-apple-travel-duration";
+export const TRAVEL = "x-apple-travel-duration", TRAVEL_START = "x-apple-travel-start";
 
 export function travelOf(event: ICAL.Component): number | undefined {
   const value = event.getFirstPropertyValue(TRAVEL) as unknown;

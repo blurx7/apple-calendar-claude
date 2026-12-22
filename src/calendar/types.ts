@@ -60,7 +60,7 @@ export interface Range {
 
 export type ErrorCode =
   | "NOT_CONNECTED" | "AUTH" | "NETWORK" | "WRITE_UNKNOWN" | "READ_ONLY" | "NOT_FOUND"
-  | "CONFLICT" | "SCOPE_REQUIRED" | "ATTENDEES_CONFIRM" | "CALENDAR_REQUIRED" | "INVALID";
+  | "CONFLICT" | "SCOPE_REQUIRED" | "ATTENDEES_CONFIRM" | "CALENDAR_REQUIRED" | "STORAGE" | "INVALID";
 
 export class CalendarError extends Error {
   constructor(public code: ErrorCode, message: string) {

@@ -2,11 +2,13 @@
 import { CalDavClient } from "../src/calendar/caldav.ts";
 import { CalendarService } from "../src/calendar/service.ts";
 import { ConnectServer } from "../src/connect/server.ts";
-import { createStore } from "../src/credentials/store.ts";
+import { createStore, type Run } from "../src/credentials/store.ts";
 
 const [baseUrl, dir, password] = process.argv.slice(2) as [string, string, string];
 const options = { baseUrl, isAllowedHost: (u: URL) => u.hostname === "127.0.0.1", retryDelayMs: 1 };
-const store = createStore({ dir, service: `apple-calendar-claude-test-${process.pid}` });
+// Elsewhere only the Windows encryption tool is replaced; everything around it is the same.
+const fakeTool: Run = async (_file, _args, stdin) => ({ code: 0, stdout: [...stdin.trim()].reverse().join("") });
+const store = createStore(process.platform === "win32" ? { dir } : { dir, platform: "win32", run: fakeTool });
 const connect = new ConnectServer({ store, verify: (c) => new CalDavClient(c, options).verify(), openBrowser: () => {} });
 const out: Record<string, unknown> = { bun: process.versions.bun };
 

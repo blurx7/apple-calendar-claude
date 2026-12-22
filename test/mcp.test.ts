@@ -9,7 +9,7 @@ import { FakeCalDav } from "./fake-caldav.ts";
 import { daily5, ics, PRAGUE } from "./helpers.ts";
 
 const URL_ = "http://127.0.0.1:5000/?token=t";
-let fake: FakeCalDav, saved: Credentials | null, client: Client, opened: number, made: number, outputs: string[], newer: () => Promise<string | undefined>, checks: number;
+let fake: FakeCalDav, saved: Credentials | null, client: Client, opened: number, made: number, outputs: string[], newer: () => Promise<string | undefined>, checks: number, unreadable: boolean;
 
 beforeEach(async () => {
   fake = new FakeCalDav();
@@ -19,9 +19,10 @@ beforeEach(async () => {
   opened = made = 0;
   outputs = [];
   checks = 0;
+  unreadable = false;
   newer = async () => undefined;
   const server = createServer({
-    store: { load: async () => saved, save: async (c) => void (saved = c), clear: async () => void (saved = null) },
+    store: { load: async () => { if (unreadable) throw new CalendarError("STORAGE", "x"); return saved; }, save: async (c) => void (saved = c), clear: async () => void (saved = null) },
     connect: { start: async () => (opened++, URL_) },
     makeService: (c) => (made++, new CalendarService(new CalDavClient(c, { baseUrl, isAllowedHost: () => true, retryDelayMs: 1 }), PRAGUE, () => new Date("2026-12-13T10:00:00Z"))),
     timezone: PRAGUE,
@@ -272,4 +273,12 @@ test("absurd reminder values are refused before anything is saved", async () => 
     const result = await call("create_event", { ...dinner, reminder_minutes });
     expect(result.isError).toBe(true);
   }
+});
+
+test("switching the account works even if the saved sign-in cannot be read", async () => {
+  unreadable = true;
+  expect((await call("list_calendars")).text).toMatch(/^STORAGE/);
+  expect(opened).toBe(0);
+  expect((await call("connect", { switch_account: true })).isError).toBe(false);
+  expect(opened).toBe(1);
 });

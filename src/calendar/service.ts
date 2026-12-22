@@ -93,9 +93,25 @@ export class CalendarService {
     }
   }
 
-  async #collect(range: Range, calendarIds: string[] | undefined, limit = DEFAULT_LIMIT, keep: (e: CalendarEvent) => boolean = () => true): Promise<EventList> {
+  /** With `near`, a list that is too long keeps the events closest to that moment instead of the earliest ones. */
+  async #collect(
+    range: Range, calendarIds: string[] | undefined, limit = DEFAULT_LIMIT, keep: (e: CalendarEvent) => boolean = () => true, near?: number,
+  ): Promise<EventList> {
     const { from, to } = parseRange(range);
     if (to - from > MAX_YEARS * 366 * 86_400_000) throw new CalendarError("INVALID", `The period is too long. Ask for ${MAX_YEARS} years at most`);
+    let { found, skipped } = await this.#query(range, calendarIds, keep).catch((error) => {
+      if (!(error instanceof CalendarError) || error.code !== "NOT_FOUND") throw error;
+      this.#calendars = undefined; // a calendar was removed after the list was read
+      return this.#query(range, calendarIds, keep);
+    });
+    const max = limit === Infinity ? Infinity : Math.min(Math.max(1, Math.floor(limit)), MAX_LIMIT);
+    const truncated = found.length > max;
+    if (truncated && near !== undefined) found = found.sort((a, b) => Math.abs(a.at - near) - Math.abs(b.at - near)).slice(0, max);
+    found.sort((a, b) => a.at - b.at || a.view.title.localeCompare(b.view.title));
+    return { events: found.slice(0, max).map((f) => f.view), truncated, skipped };
+  }
+
+  async #query(range: Range, calendarIds: string[] | undefined, keep: (e: CalendarEvent) => boolean) {
     const calendars = calendarIds?.length ? await Promise.all(calendarIds.map((id) => this.#calendar(id))) : await this.#known();
     const found: { view: EventView; at: number }[] = [];
     let skipped = 0;
@@ -110,9 +126,7 @@ export class CalendarService {
         }
       }
     }));
-    found.sort((a, b) => a.at - b.at || a.view.title.localeCompare(b.view.title));
-    const max = limit === Infinity ? Infinity : Math.min(Math.max(1, Math.floor(limit)), MAX_LIMIT);
-    return { events: found.slice(0, max).map((f) => f.view), truncated: found.length > max, skipped };
+    return { found, skipped };
   }
 
   listEvents(query: Range & { calendarIds?: string[]; limit?: number }): Promise<EventList> {
@@ -125,7 +139,7 @@ export class CalendarService {
     if (!needle) throw new CalendarError("INVALID", "Enter the text to search for");
     const now = DateTime.fromJSDate(this.#now());
     const range = { from: query.from ?? now.minus({ years: 1 }).toISO()!, to: query.to ?? now.plus({ years: 1 }).toISO()! };
-    return this.#collect(range, query.calendarIds, query.limit, (e) => [e.title, e.location, e.notes].some((t) => t && fold(t).includes(needle)));
+    return this.#collect(range, query.calendarIds, query.limit, (e) => [e.title, e.location, e.notes].some((t) => t && fold(t).includes(needle)), now.toMillis());
   }
 
   async findFreeTime(query: FreeTimeQuery): Promise<FreeTime> {
@@ -138,9 +152,10 @@ export class CalendarService {
     if (!(opens >= 0 && closes <= 1440 && opens < closes)) throw new CalendarError("INVALID", "The day must end after it starts");
     if (!(Number.isInteger(query.minutes) && query.minutes > 0)) throw new CalendarError("INVALID", "The free time must be at least one minute long");
 
+    // Apple shows all-day events as free by default, yet a trip or a day off matters, so they are always reported.
     // One more day: the way to an event may begin the evening before it.
     const range = { from: first.toISO()!, to: last.plus({ days: 2 }).toISO()! };
-    const { events, skipped } = await this.#collect(range, query.calendarIds, Infinity, (e) => !e.cancelled && !e.showsAsFree);
+    const { events, skipped } = await this.#collect(range, query.calendarIds, Infinity, (e) => !e.cancelled && (e.start.kind === "date" || !e.showsAsFree));
     const busy = events.filter((e) => e.start.kind === "datetime").map((e) => ({
       from: instant(e.start, zone) - (e.travelMinutes ?? 0) * 60_000, to: instant(e.end, zone),
     })).sort((a, b) => a.from - b.from);

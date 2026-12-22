@@ -57,11 +57,14 @@ const text = (value: unknown): string | undefined => {
 const child = (node: unknown, name: string): unknown => (node && typeof node === "object" ? (node as Node)[name] : undefined);
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
+/** CDATA is literal text. Escaping it lets everything be decoded once; otherwise "&#10;" in a note could add fields to the event. */
+const unwrapCdata = (xml: string) => xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, literal: string) => escapeXml(literal));
+
 interface DavItem { url: string; props: Node }
 function parseMultistatus(xml: string, base: string): DavItem[] {
   let root: unknown;
   try {
-    root = parser.parse(xml);
+    root = parser.parse(unwrapCdata(xml));
   } catch { /* reported below */ }
   // Without this check a broken reply would look like an empty calendar.
   if (!root || typeof root !== "object" || !("multistatus" in root)) throw new CalendarError("NETWORK", "iCloud sent a reply that cannot be read");
@@ -161,6 +164,7 @@ export class CalDavClient {
     if (status === 403 && forbidden === "READ_ONLY") return new CalendarError("READ_ONLY", "iCloud does not allow changes in this calendar");
     if (status === 403 || status === 404 || status === 410) return new CalendarError("NOT_FOUND", "This event or calendar no longer exists");
     if (status === 412 || status === 409) return new CalendarError("CONFLICT", "The event was changed on another device in the meantime");
+    if (status === 429) return new CalendarError("NETWORK", "iCloud is receiving too many requests, so nothing was changed. Try again in a few minutes");
     return new CalendarError("INVALID", `iCloud rejected the request (code ${status})`);
   }
 

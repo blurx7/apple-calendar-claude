@@ -351,3 +351,40 @@ describe("splitting a series", () => {
     expect(() => split(text, "2026-03-24T08:00:00Z")).toThrowError(code("INVALID"));
   });
 });
+
+describe("repeat days", () => {
+  const input = (start: string, recurrence: EventInput["recurrence"]): EventInput => ({ title: "T", start: at(`${start}T18:00`), end: at(`${start}T19:00`), recurrence });
+  const starts = (text: string) => localStarts(readOccurrences(text, { from: "2026-01-01T00:00:00Z", to: "2029-12-31T00:00:00Z" }, PRAGUE)).map((s) => s.slice(0, 10));
+  test("a yearly weekday stays in the month of the start", () => {
+    const text = createIcs(input("2026-11-26", { frequency: "yearly", byDay: ["4TH"] }), "u", now);
+    expect(starts(text)).toEqual(["2026-11-26", "2027-11-25", "2028-11-23", "2029-11-22"]);
+    const last = createIcs(input("2026-05-25", { frequency: "yearly", byDay: ["-1MO"], count: 3 }), "u", now);
+    expect(starts(last)).toEqual(["2026-05-25", "2027-05-31", "2028-05-29"]);
+  });
+  test("a changed rule uses the month of the new start", () => {
+    const text = createIcs(input("2026-11-26", { frequency: "yearly", count: 2 }), "u", now);
+    const moved = updateIcs(text, { start: at("2026-10-08T18:00"), recurrence: { frequency: "yearly", byDay: ["2TH"], count: 2 } }, { scope: "series" }, now, PRAGUE);
+    expect(starts(moved)).toEqual(["2026-10-08", "2027-10-14"]);
+  });
+  test.each([
+    ["2026-12-21", { frequency: "weekly", byDay: ["TU"], count: 3 }],
+    ["2026-12-21", { frequency: "monthly", byDay: ["2MO"] }],
+    ["2026-12-21", { frequency: "monthly", byDay: ["-1MO"] }],
+    ["2026-12-21", { frequency: "yearly", byDay: ["MO"] }],
+    ["2026-12-21", { frequency: "daily", byDay: ["3MO"] }],
+  ] as const)("a start %s that does not fit %o is refused", (start, recurrence) => {
+    expect(() => createIcs(input(start, { ...recurrence, byDay: [...recurrence.byDay] }), "u", now)).toThrowError(code("INVALID"));
+  });
+  test("a start on any of the days is accepted", () => {
+    expect(starts(createIcs(input("2026-12-23", { frequency: "weekly", byDay: ["MO", "WE"], count: 3 }), "u", now))).toEqual(["2026-12-23", "2026-12-28", "2026-12-30"]);
+    expect(starts(createIcs(input("2026-12-28", { frequency: "monthly", byDay: ["-1MO"], count: 2 }), "u", now))).toEqual(["2026-12-28", "2027-01-25"]);
+  });
+});
+
+test("travel time disappears when an event becomes all-day", () => {
+  const travel = ["X-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT30M", "X-APPLE-TRAVEL-START:x"];
+  expect(updateIcs(ics([...single, ...travel]), { start: day("2026-12-19") }, {}, now, PRAGUE)).not.toContain("X-APPLE-TRAVEL");
+  const series = updateIcs(ics([...daily5, ...travel]), { start: day("2026-12-08") }, { scope: "series" }, now, PRAGUE);
+  expect(series).not.toContain("X-APPLE-TRAVEL");
+  expect(updateIcs(ics([...single, ...travel]), { start: at("2026-12-19T10:00") }, {}, now, PRAGUE)).toContain("X-APPLE-TRAVEL-DURATION");
+});

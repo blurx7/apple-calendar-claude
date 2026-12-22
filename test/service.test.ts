@@ -350,3 +350,27 @@ describe("free time", () => {
     }
   });
 });
+
+test("all-day events shown as free are still reported beside free time", async () => {
+  fake.put("home", "a.ics", ics(["SUMMARY:Vacation", "DTSTART;VALUE=DATE:20261214", "DTEND;VALUE=DATE:20261217", "TRANSP:TRANSPARENT"]));
+  const result = await service.findFreeTime({ from: "2026-12-14", to: "2026-12-14", minutes: 60, dayStart: "09:00", dayEnd: "18:00", timezone: PRAGUE });
+  expect(result.allDay.map((e) => e.title)).toEqual(["Vacation"]);
+  expect(result.slots).toHaveLength(1);
+});
+
+test("a search with too many matches keeps those nearest to now, in order", async () => {
+  fake.put("home", "a.ics", timed("Anna", "20250101T090000", "RRULE:FREQ=DAILY"));
+  const result = await service.searchEvents({ text: "anna", limit: 4 });
+  expect(localStarts(result.events)).toEqual(["2026-12-12T09:00", "2026-12-13T09:00", "2026-12-14T09:00", "2026-12-15T09:00"]);
+  expect(result.truncated).toBe(true);
+});
+
+test("a calendar removed in the meantime does not break lists", async () => {
+  fake.put("home", "a.ics", timed("One", "20261214T090000"));
+  await service.listCalendars();
+  fake.calendars.delete("/123/calendars/work/");
+  expect((await service.listEvents(december)).events.map((e) => e.title)).toEqual(["One"]);
+  await service.listCalendars();
+  fake.calendars.delete("/123/calendars/holidays/");
+  await expect(service.listEvents({ ...december, calendarIds: [id("holidays")] })).rejects.toThrowError(code("INVALID"));
+});

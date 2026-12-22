@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 
-test("the built server writes only JSON-RPC to stdout and exits with its client", async () => {
+// The program refuses to start elsewhere.
+test.runIf(process.platform === "win32")("the built server writes only JSON-RPC to stdout and exits with its client", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "cal-proc-"));
   const outfile = path.join(dir, "server.cjs");
   await build({ entryPoints: ["src/index.ts"], bundle: true, platform: "node", target: "node18", format: "cjs", outfile, logLevel: "error" });
