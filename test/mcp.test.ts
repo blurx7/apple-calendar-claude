@@ -282,3 +282,14 @@ test("switching the account works even if the saved sign-in cannot be read", asy
   expect((await call("connect", { switch_account: true })).isError).toBe(false);
   expect(opened).toBe(1);
 });
+
+test("lists shorten long texts and get_event returns them whole", async () => {
+  const long = "x".repeat(5000), guests = Array.from({ length: 80 }, (_, i) => `ATTENDEE${i ? "" : ";PARTSTAT=DECLINED"}:mailto:g${i}@example.com`);
+  fake.put("home", "a.ics", ics([`SUMMARY:${long}`, `LOCATION:${long}`, "DTSTART;TZID=Europe/Prague:20261214T090000", "TRANSP:TRANSPARENT", ...guests]));
+  const listed = (await call("list_events")).json().events[0];
+  expect(listed).toMatchObject({ shortened: true, shows_as_free: true, declined_by: ["g0@example.com"] });
+  expect([listed.title.length, listed.location.length, listed.attendees.length]).toEqual([1001, 1001, 50]);
+  const whole = (await call("get_event", { event_id: listed.event_id })).json();
+  expect(whole.shortened).toBeUndefined();
+  expect([whole.title.length, whole.attendees.length]).toEqual([5000, 80]);
+});

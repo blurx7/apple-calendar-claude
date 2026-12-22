@@ -33,6 +33,8 @@ export interface FreeTime {
   /** Local times in the requested zone. */
   slots: { start: string; end: string; minutes: number }[];
   allDay: EventView[];
+  /** Counted as busy although someone, perhaps the person, declined them. */
+  declined: EventView[];
   skipped: number;
 }
 export interface ChangeOptions {
@@ -139,7 +141,7 @@ export class CalendarService {
     if (!needle) throw new CalendarError("INVALID", "Enter the text to search for");
     const now = DateTime.fromJSDate(this.#now());
     const range = { from: query.from ?? now.minus({ years: 1 }).toISO()!, to: query.to ?? now.plus({ years: 1 }).toISO()! };
-    return this.#collect(range, query.calendarIds, query.limit, (e) => [e.title, e.location, e.notes].some((t) => t && fold(t).includes(needle)), now.toMillis());
+    return this.#collect(range, query.calendarIds, query.limit, (e) => [e.title, e.location, e.notes, ...e.attendees].some((t) => t && fold(t).includes(needle)), now.toMillis());
   }
 
   async findFreeTime(query: FreeTimeQuery): Promise<FreeTime> {
@@ -161,6 +163,8 @@ export class CalendarService {
     })).sort((a, b) => a.from - b.from);
     const allDay = events.filter((e) => e.start.kind === "date" && e.start.date <= query.to);
 
+    const after = last.plus({ days: 1 }).toMillis();
+    const declined = events.filter((e) => e.start.kind === "datetime" && e.declinedBy && instant(e.start, zone) < after);
     const now = DateTime.fromJSDate(this.#now(), { zone }).startOf("minute").toMillis();
     const at = (day: DateTime, minutes: number) =>
       (minutes === 1440 ? day.plus({ days: 1 }) : day.set({ hour: Math.floor(minutes / 60), minute: minutes % 60 })).toMillis();
@@ -177,7 +181,7 @@ export class CalendarService {
         free = Math.max(free, gap.to);
       }
     }
-    return { slots: found, allDay, skipped };
+    return { slots: found, allDay, declined, skipped };
   }
 
   async #locate(id: string): Promise<{ object: CalendarObject; calendar: CalendarInfo; recurrenceId?: string }> {
@@ -223,11 +227,14 @@ export class CalendarService {
     return { event: this.#saved(ics, object, calendar), overlaps };
   }
 
-  async #overlaps({ start, end }: EventInput): Promise<EventView[]> {
+  /** Travel time counts on both sides. For a series only the first occurrence is checked. */
+  async #overlaps({ start, end, travelMinutes }: EventInput): Promise<EventView[]> {
     if (start.kind === "date") return [];
-    const from = instant(start, this.#timezone), to = Math.max(instant(end, this.#timezone), from + 60_000);
-    const range = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
-    return (await this.#collect(range, undefined, MAX_LIMIT, (e) => e.start.kind === "datetime" && !e.cancelled)).events;
+    const leaves = (time: EventTime, travel = 0) => instant(time, this.#timezone) - travel * 60_000;
+    const from = leaves(start, travelMinutes), to = Math.max(instant(end, this.#timezone), instant(start, this.#timezone) + 60_000);
+    // One more day: the way to a later event may begin during this one.
+    const range = { from: new Date(from).toISOString(), to: new Date(to + 86_400_000).toISOString() };
+    return (await this.#collect(range, undefined, MAX_LIMIT, (e) => e.start.kind === "datetime" && !e.cancelled && leaves(e.start, e.travelMinutes) < to)).events;
   }
 
   /** Everything that must hold before an existing event may be changed. */

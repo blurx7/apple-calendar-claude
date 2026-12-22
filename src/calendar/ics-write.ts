@@ -2,7 +2,7 @@ import ICAL from "ical.js";
 import { DateTime, IANAZone } from "luxon";
 import { tzlib_get_ical_block } from "timezones-ical-library";
 import {
-  DAY, ianaZone, isRecurringMaster, parseCalendar, readTime, ruleSlots, slotKey, slots, splitEvents, startOf, timeValues, toIcalTime, toIsoDate,
+  DAY, ianaZone, isRecurringMaster, MAX_INTERVAL, parseCalendar, readTime, ruleSlots, slotKey, slots, splitEvents, startOf, timeValues, toIcalTime, toIsoDate,
   type EventParts, type TimeValue, type Zone,
 } from "./ics-common.ts";
 import { durationOf, fixedAlarms, relativeAlarms, textOf, toOccurrence, TRAVEL, TRAVEL_START, travelOf } from "./ics-read.ts";
@@ -126,7 +126,7 @@ function setRecurrence(event: ICAL.Component, recurrence: Recurrence, start: Tim
   const { frequency, interval, count, until, byDay } = recurrence;
   if (count !== undefined && until !== undefined) throw invalid("Use either a number of repeats or an end date, not both");
   if (count !== undefined && (!Number.isInteger(count) || count < 1)) throw invalid("The number of repeats must be 1 or more");
-  if (interval !== undefined && (!Number.isInteger(interval) || interval < 1)) throw invalid("The repeat interval must be 1 or more");
+  if (interval !== undefined && (!Number.isInteger(interval) || interval < 1 || interval > MAX_INTERVAL)) throw invalid(`The repeat interval must be from 1 to ${MAX_INTERVAL}`);
   if (byDay?.some((d) => !/^([+-]?[1-5])?(MO|TU|WE|TH|FR|SA|SU)$/.test(d))) throw invalid("Weekdays must look like MO, 2MO or -1FR");
   if (["daily", "weekly"].includes(frequency) && byDay?.some((d) => d.length > 2)) throw invalid("Numbered weekdays work only for monthly and yearly repeats");
   if (frequency === "yearly" && byDay?.some((d) => d.length === 2)) throw invalid("Yearly repeats need numbered weekdays such as 4TH or -1MO");

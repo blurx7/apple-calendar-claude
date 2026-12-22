@@ -374,3 +374,25 @@ test("a calendar removed in the meantime does not break lists", async () => {
   fake.calendars.delete("/123/calendars/holidays/");
   await expect(service.listEvents({ ...december, calendarIds: [id("holidays")] })).rejects.toThrowError(code("INVALID"));
 });
+
+test("search looks at attendees too", async () => {
+  fake.put("home", "a.ics", timed("Sync", "20261214T090000", ...people));
+  expect((await service.searchEvents({ text: "bob" })).events).toHaveLength(1);
+});
+
+test("free time reports events that somebody declined", async () => {
+  fake.put("home", "a.ics", timed("Sync", "20261214T120000", people[0]!, "ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com"));
+  fake.put("home", "b.ics", timed("Later", "20261215T120000", people[0]!, "ATTENDEE;PARTSTAT=DECLINED:mailto:me@example.com"));
+  const result = await service.findFreeTime({ from: "2026-12-14", to: "2026-12-14", minutes: 60, dayStart: "09:00", dayEnd: "18:00", timezone: PRAGUE });
+  expect(result.declined.map((e) => [e.title, e.declinedBy])).toEqual([["Sync", ["me@example.com"]]]);
+  expect(result.slots).toHaveLength(2);
+});
+
+test("overlaps count travel time on both sides", async () => {
+  fake.put("home", "a.ics", timed("Before", "20261214T100000"));
+  fake.put("home", "b.ics", timed("After", "20261214T130000", "X-APPLE-TRAVEL-DURATION;VALUE=DURATION:PT30M"));
+  const overlaps = async (start: string, end: string, travelMinutes?: number) =>
+    (await service.createEvent({ title: "New", start: at(start), end: at(end), travelMinutes, calendarId: id("work") })).overlaps.map((e) => e.title).filter((t) => t !== "New");
+  expect(await overlaps("2026-12-14T11:10", "2026-12-14T12:30")).toEqual([]);
+  expect(await overlaps("2026-12-14T11:10", "2026-12-14T12:45", 30)).toEqual(["Before", "After"]);
+});

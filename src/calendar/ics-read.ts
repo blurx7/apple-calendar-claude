@@ -68,8 +68,9 @@ export function travelOf(event: ICAL.Component): number | undefined {
   return minutes > 0 ? minutes : undefined;
 }
 
-function people(event: ICAL.Component): string[] {
-  return event.getAllProperties("attendee").map((p) => {
+function people(event: ICAL.Component, status?: string): string[] {
+  const all = event.getAllProperties("attendee");
+  return all.filter((p) => !status || String(p.getFirstParameter("partstat") ?? "").toUpperCase() === status).map((p) => {
     const address = String(p.getFirstValue()).replace(/^mailto:/i, "");
     const name = p.getFirstParameter("cn");
     return name && name !== address ? `${name} <${address}>` : address;
@@ -121,6 +122,8 @@ export function toOccurrence(
   if (location) event.location = location;
   if (notes) event.notes = notes;
   if (url) event.url = url;
+  const declined = people(component, "DECLINED");
+  if (declined.length) event.declinedBy = declined;
   const travel = travelOf(component);
   if (travel) event.travelMinutes = travel;
   if (String(component.getFirstPropertyValue("status") ?? "").toUpperCase() === "CANCELLED") event.cancelled = true;
@@ -184,5 +187,5 @@ export function hasOccurrences(text: string, timezone: string): boolean {
 
 /** Attendees of the event and of every separately changed occurrence. */
 export function allAttendees(text: string): string[] {
-  return [...new Set(parseCalendar(text).getAllSubcomponents("vevent").flatMap(people))];
+  return [...new Set(parseCalendar(text).getAllSubcomponents("vevent").flatMap((event) => people(event)))];
 }

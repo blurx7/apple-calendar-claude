@@ -32,6 +32,8 @@ export interface CalendarEvent {
   travelMinutes?: number;
   recurrence?: Recurrence;
   attendees: string[];
+  /** Those of the attendees who said no. The person may be one of them, under any of their addresses. */
+  declinedBy?: string[];
   cancelled?: true;
   /** The event does not block the time. */
   showsAsFree?: true;

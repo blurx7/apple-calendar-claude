@@ -123,3 +123,14 @@ test("parallel requests open one page", async () => {
   expect(new Set(urls).size).toBe(1);
   expect(opened).toHaveLength(1);
 });
+
+test("without reopen a live page is not opened in another tab", async () => {
+  const urls: string[] = [];
+  const server = new ConnectServer({ store: { load: async () => null, save: async () => {}, clear: async () => {} }, verify: async () => {}, openBrowser: (url) => urls.push(url) });
+  const url = await server.start(false);
+  expect(await server.start(false)).toBe(url);
+  expect(urls).toHaveLength(1);
+  await server.start();
+  expect(urls).toEqual([url, url]);
+  await server.stop();
+});
