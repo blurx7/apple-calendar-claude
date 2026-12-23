@@ -4,13 +4,13 @@
 
 [English](README.md) | **Русский**
 
-Плагин для Claude: смотрите, создавайте, меняйте и удаляйте события iCloud Календаря прямо в разговоре.
+Плагин для Claude на Windows: смотрите, создавайте, меняйте и удаляйте события iCloud Календаря прямо в разговоре.
 
 Неофициальный плагин, не связан с Apple и Anthropic.
 
 ## Установка
 
-**[Скачать плагин](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (92 МБ)
+**[Скачать плагин](https://github.com/blurx7/apple-calendar-claude/releases/latest/download/apple-calendar-plugin.zip)** (53 МБ)
 
 Один файл для Windows, распаковывать не нужно.
 

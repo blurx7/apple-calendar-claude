@@ -4,7 +4,7 @@
 
 **English** | [Русский](README.ru.md)
 
-A Claude plugin to view, create, change and delete iCloud Calendar events by talking to Claude.
+A Claude plugin for Windows to view, create, change and delete iCloud Calendar events by talking to Claude.
 
 Unofficial, not affiliated with Apple or Anthropic.
 
