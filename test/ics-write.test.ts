@@ -388,3 +388,11 @@ test("travel time disappears when an event becomes all-day", () => {
   expect(series).not.toContain("X-APPLE-TRAVEL");
   expect(updateIcs(ics([...single, ...travel]), { start: at("2026-12-19T10:00") }, {}, now, PRAGUE)).toContain("X-APPLE-TRAVEL-DURATION");
 });
+
+test("stopping the repeats keeps the earliest event, not an extra date added later", () => {
+  const series = (extra: string) => ics([...daily5, extra]);
+  const stop = (text: string) => readEvent(updateIcs(text, { recurrence: null }, { scope: "series" }, now), undefined, "Europe/Prague").start;
+  const first = stop(ics(daily5));
+  expect(stop(series("RDATE;TZID=Europe/Prague:20270320T090000"))).toEqual(first);
+  expect(stop(series("RDATE;TZID=Europe/Prague:20261101T090000"))).toMatchObject({ local: "2026-11-01T09:00" });
+});

@@ -468,7 +468,14 @@ function updateSeries(parts: EventParts, patch: EventPatch, recurrenceId: string
   if (!master) throw invalid("Only this occurrence was shared with you, so the series cannot be changed");
   if (patch.recurrence === null) {
     // Keep the first occurrence that still takes place, not a deleted one.
-    const first = slots(master, root, timezone, Infinity).next().value;
+    const ms = (v: TimeValue) => v.zone.toMs(v.wall);
+    let first: TimeValue | undefined;
+    // Extra dates come before the rule's own ones, and the rule may have no end: nothing after its first date can be earlier.
+    const extra = new Set(master.getAllProperties("rdate").flatMap((p) => timeValues(p, root, timezone)).map(slotKey));
+    for (const slot of slots(master, root, timezone, Infinity)) {
+      if (!first || ms(slot) < ms(first)) first = slot;
+      if (!extra.has(slotKey(slot))) break;
+    }
     const start = startOf(master, root, timezone);
     if (first && slotKey(first) !== slotKey(start)) {
       const stamp: Stamp = { ...start, wall: start.isDate ? first.wall : start.zone.toWall(first.zone.toMs(first.wall)), tzid: tzidOf(master, "dtstart", start) };
