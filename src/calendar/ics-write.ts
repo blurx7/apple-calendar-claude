@@ -476,6 +476,16 @@ function updateSeries(parts: EventParts, patch: EventPatch, recurrenceId: string
       if (!first || ms(slot) < ms(first)) first = slot;
       if (!extra.has(slotKey(slot))) break;
     }
+    const own = first && overrides.find((o) => slotKey(readTime(o, "recurrence-id", root, timezone)!) === slotKey(first));
+    if (own && String(own.getFirstPropertyValue("status") ?? "").toUpperCase() !== "CANCELLED") {
+      // It was changed separately, and that is how the person sees it.
+      const sequence = Math.max(...[master, own].map((e) => Number(e.getFirstPropertyValue("sequence") ?? 0)));
+      own.updatePropertyWithValue("sequence", sequence);
+      own.removeAllProperties("recurrence-id");
+      for (const event of [master, ...overrides]) if (event !== own) root.removeSubcomponent(event);
+      updateSingle(own, root, { ...patch, recurrence: undefined }, timezone);
+      return;
+    }
     const start = startOf(master, root, timezone);
     if (first && slotKey(first) !== slotKey(start)) {
       const stamp: Stamp = { ...start, wall: start.isDate ? first.wall : start.zone.toWall(first.zone.toMs(first.wall)), tzid: tzidOf(master, "dtstart", start) };

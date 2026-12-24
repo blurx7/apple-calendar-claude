@@ -396,3 +396,16 @@ test("stopping the repeats keeps the earliest event, not an extra date added lat
   expect(stop(series("RDATE;TZID=Europe/Prague:20270320T090000"))).toEqual(first);
   expect(stop(series("RDATE;TZID=Europe/Prague:20261101T090000"))).toMatchObject({ local: "2026-11-01T09:00" });
 });
+
+test("stopping the repeats keeps what was changed in the first event", () => {
+  const first = list(ics(daily5))[0]!.recurrenceId;
+  const change = (patch: Parameters<typeof updateIcs>[1]) => updateIcs(ics(daily5), patch, { recurrenceId: first, scope: "one" }, now);
+  const own = change({ title: "Own", start: at("2026-12-07T15:00") });
+  const stopped = list(updateIcs(own, { recurrence: null }, { scope: "series" }, now));
+  expect(stopped.map((e) => [e.title, e.isRecurring, localStarts([e])[0]])).toEqual([["Own", false, "2026-12-07T15:00"]]);
+  const renamed = list(updateIcs(own, { recurrence: null, title: "New" }, { scope: "series" }, now));
+  expect(renamed.map((e) => [e.title, localStarts([e])[0]])).toEqual([["New", "2026-12-07T15:00"]]);
+  // A cancelled first event must not be all that is left.
+  const cancelled = change({ title: "Own" }).replace("SUMMARY:Own", "SUMMARY:Own\r\nSTATUS:CANCELLED");
+  expect(list(updateIcs(cancelled, { recurrence: null }, { scope: "series" }, now))[0]!.cancelled).toBeUndefined();
+});
