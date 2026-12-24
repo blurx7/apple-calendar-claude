@@ -1,6 +1,6 @@
 {
   "manifest_version": "0.3",
-  "name": "apple-calendar",
+  "name": "Calendar",
   "display_name": "Apple Calendar",
   "version": "0.3.4",
   "description": "View, create, edit and delete events in iCloud Calendar",
